@@ -1,0 +1,87 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useSession } from "next-auth/react";
+import { motion } from "framer-motion";
+import { HugeiconsIcon } from "@hugeicons/react";
+import { MusicNote01Icon } from "@hugeicons/core-free-icons";
+import { NAV_ITEMS } from "@/lib/constants";
+import { useHaptics } from "@/hooks/useHaptics";
+
+export function Sidebar() {
+  const pathname = usePathname();
+  const { data: session } = useSession();
+  const { tap } = useHaptics();
+
+  return (
+    <aside className="hidden lg:flex flex-col w-64 h-screen sticky top-0 border-r border-border bg-surface/50 backdrop-blur-xl">
+      <div className="p-6">
+        <Link href="/feed" className="flex items-center gap-2.5 group">
+          <div className="w-9 h-9 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center group-hover:bg-accent/20 transition-colors">
+            <HugeiconsIcon icon={MusicNote01Icon} size={20} className="text-accent" />
+          </div>
+          <span className="text-lg font-bold tracking-tight">MusicClips</span>
+        </Link>
+      </div>
+
+      <nav className="flex-1 px-3">
+        {NAV_ITEMS.map((item) => {
+          const href =
+            item.label === "Profile" && session?.user?.username
+              ? `/profile/${session.user.username}`
+              : item.href;
+          const isActive =
+            pathname === href || pathname.startsWith(href + "/");
+
+          return (
+            <Link key={item.label} href={href} onClick={tap}>
+              <motion.div
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-xl mb-1 transition-colors relative ${
+                  isActive
+                    ? "text-foreground"
+                    : "text-muted hover:text-foreground hover:bg-surface-hover"
+                }`}
+                whileTap={{ scale: 0.98 }}
+              >
+                {isActive && (
+                  <motion.div
+                    className="absolute inset-0 bg-accent/10 rounded-xl"
+                    layoutId="sidebar-active"
+                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                  />
+                )}
+                <HugeiconsIcon
+                  icon={item.icon}
+                  size={20}
+                  className={`relative z-10 ${isActive ? "text-accent" : ""}`}
+                />
+                <span className="text-sm font-medium relative z-10">
+                  {item.label}
+                </span>
+              </motion.div>
+            </Link>
+          );
+        })}
+      </nav>
+
+      {session?.user && (
+        <div className="p-4 mx-3 mb-3 rounded-xl bg-surface border border-border">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-full bg-accent/20 flex items-center justify-center text-xs font-bold text-accent">
+              {session.user.name?.[0]?.toUpperCase() || "?"}
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-sm font-medium truncate">
+                {session.user.name}
+              </p>
+              <p className="text-xs text-muted truncate">
+                @{session.user.username}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+    </aside>
+  );
+}
