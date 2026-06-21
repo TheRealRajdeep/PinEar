@@ -39,3 +39,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# ytmusic-api dumps
+*-player-script.js
+
+# project docs (except README)
+/implementation.md
+/audit.md
+/CLAUDE.md
+/AGENTS.md

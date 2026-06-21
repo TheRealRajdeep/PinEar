@@ -1,0 +1,109 @@
+import { MusicProvider } from "./provider";
+import { UnifiedSearchResult, StreamInfo } from "./types";
+
+const SC_API = "https://api-v2.soundcloud.com";
+
+async function getClientId(): Promise<string> {
+  if (process.env.SOUNDCLOUD_CLIENT_ID) {
+    return process.env.SOUNDCLOUD_CLIENT_ID;
+  }
+
+  // Extract client_id from SoundCloud's public assets
+  const pageRes = await fetch("https://soundcloud.com/", {
+    headers: { "User-Agent": "Mozilla/5.0" },
+  });
+  const html = await pageRes.text();
+
+  const scriptUrls = html.match(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^\s"]+\.js/g);
+  if (!scriptUrls) throw new Error("SoundCloud: could not find script URLs");
+
+  // Check the last few scripts (client_id is usually in one of them)
+  for (const url of scriptUrls.slice(-5)) {
+    const scriptRes = await fetch(url);
+    const js = await scriptRes.text();
+    const match = js.match(/client_id:"([a-zA-Z0-9]+)"/);
+    if (match) {
+      return match[1];
+    }
+  }
+
+  throw new Error("SoundCloud: could not extract client_id");
+}
+
+let cachedClientId: string | null = null;
+let clientIdExpiresAt = 0;
+
+async function getOrRefreshClientId(): Promise<string> {
+  if (cachedClientId && Date.now() < clientIdExpiresAt) {
+    return cachedClientId;
+  }
+  cachedClientId = await getClientId();
+  clientIdExpiresAt = Date.now() + 60 * 60 * 1000; // 1 hour
+  return cachedClientId;
+}
+
+interface SCTrack {
+  id: number;
+  title: string;
+  user: { username: string };
+  artwork_url: string | null;
+  duration: number;
+  permalink_url: string;
+  media?: {
+    transcodings?: Array<{
+      url: string;
+      format: { protocol: string; mime_type: string };
+    }>;
+  };
+}
+
+export const soundcloudProvider: MusicProvider = {
+  platform: "SOUNDCLOUD",
+
+  async search(query, limit = 10, offset = 0): Promise<UnifiedSearchResult[]> {
+    const clientId = await getOrRefreshClientId();
+    const params = new URLSearchParams({
+      q: query,
+      client_id: clientId,
+      limit: String(limit),
+      offset: String(offset),
+    });
+
+    const res = await fetch(`${SC_API}/search/tracks?${params}`);
+    if (!res.ok) throw new Error(`SoundCloud search failed: ${res.status}`);
+
+    const data = await res.json();
+    const tracks: SCTrack[] = data.collection || [];
+
+    return tracks.map((track) => ({
+      platform: "SOUNDCLOUD" as const,
+      externalId: String(track.id),
+      title: track.title,
+      artist: track.user.username,
+      albumArtUrl: track.artwork_url?.replace("-large", "-t500x500") ?? undefined,
+      durationMs: track.duration,
+    }));
+  },
+
+  async getStreamUrl(externalId): Promise<StreamInfo | null> {
+    const clientId = await getOrRefreshClientId();
+
+    const res = await fetch(`${SC_API}/tracks/${externalId}?client_id=${clientId}`);
+    if (!res.ok) return null;
+
+    const track: SCTrack = await res.json();
+    const progressive = track.media?.transcodings?.find(
+      (t) => t.format.protocol === "progressive"
+    );
+    if (!progressive) return null;
+
+    const streamRes = await fetch(`${progressive.url}?client_id=${clientId}`);
+    if (!streamRes.ok) return null;
+
+    const streamData = await streamRes.json();
+    return {
+      url: streamData.url,
+      expiresAt: Date.now() + 4 * 60 * 60 * 1000, // ~4 hours
+    };
+  },
+};

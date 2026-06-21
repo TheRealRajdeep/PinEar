@@ -111,7 +111,7 @@ export default function SignInPage() {
           </div>
 
           <div className="mt-4 flex justify-center gap-3">
-            {["Spotify", "SoundCloud", "YouTube"].map((platform) => (
+            {["SoundCloud", "YouTube Music"].map((platform) => (
               <div
                 key={platform}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-hover border border-border text-xs text-muted"

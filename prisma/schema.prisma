@@ -145,7 +145,6 @@ model ClipTrack {
 }
 
 enum Platform {
-  SPOTIFY
   SOUNDCLOUD
   YOUTUBE_MUSIC
 }

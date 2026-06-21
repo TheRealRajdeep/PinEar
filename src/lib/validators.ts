@@ -23,13 +23,13 @@ export const createClipSchema = z.object({
   tracks: z
     .array(
       z.object({
-        platform: z.enum(["SPOTIFY", "SOUNDCLOUD", "YOUTUBE_MUSIC"]),
+        platform: z.enum(["SOUNDCLOUD", "YOUTUBE_MUSIC"]),
         externalId: z.string(),
         title: z.string(),
         artist: z.string(),
         albumName: z.string().optional(),
-        albumArtUrl: z.string().url().optional(),
-        previewUrl: z.string().optional(),
+        albumArtUrl: z.string().optional().nullable(),
+        previewUrl: z.string().optional().nullable(),
         durationMs: z.number().int().positive(),
         startMs: z.number().int().min(0),
         endMs: z.number().int().positive(),
