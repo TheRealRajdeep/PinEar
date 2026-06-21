@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useRef, useCallback, useEffect, useMemo } from "react";
-import { motion } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { PlayIcon, PauseIcon } from "@hugeicons/core-free-icons";
 import { formatDuration } from "@/lib/format";
@@ -14,6 +13,8 @@ interface WaveformPlayerProps {
 }
 
 const BAR_COUNT = 50;
+
+let activePlayer: (() => void) | null = null;
 
 function generateBars(seed: string): number[] {
   let hash = 0;
@@ -43,6 +44,8 @@ export function WaveformPlayer({
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const animRef = useRef<number>(0);
+  const pendingPlayRef = useRef<AbortController | null>(null);
+  const fullStopRef = useRef<() => void>(() => {});
   const clipDuration = endMs - startMs;
   const startSec = startMs / 1000;
 
@@ -50,35 +53,50 @@ export function WaveformPlayer({
 
   const apiUrl = `/api/music/stream-url?platform=${platform}&id=${externalId}`;
 
+  const halt = useCallback(() => {
+    pendingPlayRef.current?.abort();
+    pendingPlayRef.current = null;
+    audioRef.current?.pause();
+    cancelAnimationFrame(animRef.current);
+    setIsPlaying(false);
+    setProgress(0);
+    if (activePlayer === fullStopRef.current) activePlayer = null;
+  }, []);
+
+  fullStopRef.current = halt;
+
   const tick = useCallback(() => {
     const audio = audioRef.current;
     if (!audio) return;
     const elapsed = (audio.currentTime - startSec) * 1000;
 
     if (elapsed >= clipDuration || audio.ended) {
-      audio.pause();
-      cancelAnimationFrame(animRef.current);
-      setIsPlaying(false);
-      setProgress(0);
+      halt();
       return;
     }
 
     setProgress(elapsed / clipDuration);
     animRef.current = requestAnimationFrame(tick);
-  }, [startSec, clipDuration]);
+  }, [startSec, clipDuration, halt]);
 
   const playAudio = useCallback((url: string) => {
-    if (!audioRef.current || audioRef.current.src !== url) {
-      audioRef.current?.pause();
-      const a = new Audio(url);
-      a.preload = "auto";
-      audioRef.current = a;
+    if (activePlayer && activePlayer !== fullStopRef.current) activePlayer();
+    halt();
+
+    if (!audioRef.current) {
+      audioRef.current = new Audio(url);
+      audioRef.current.preload = "auto";
     }
 
     const audio = audioRef.current;
-    audio.currentTime = startSec;
+
+    const ac = new AbortController();
+    pendingPlayRef.current = ac;
 
     const play = () => {
+      if (ac.signal.aborted) return;
+      audio.currentTime = startSec;
+      activePlayer = fullStopRef.current;
       audio.play().catch(() => {});
       setIsPlaying(true);
       setProgress(0);
@@ -88,16 +106,14 @@ export function WaveformPlayer({
     if (audio.readyState >= 2) {
       play();
     } else {
-      audio.addEventListener("canplay", play, { once: true });
+      audio.addEventListener("canplay", play, { once: true, signal: ac.signal });
       audio.load();
     }
-  }, [startSec, tick]);
+  }, [startSec, tick, halt]);
 
   const togglePlay = useCallback(async () => {
     if (isPlaying) {
-      audioRef.current?.pause();
-      cancelAnimationFrame(animRef.current);
-      setIsPlaying(false);
+      halt();
       return;
     }
 
@@ -120,14 +136,11 @@ export function WaveformPlayer({
         playAudio(data.url);
       }
     } catch {}
-  }, [isPlaying, platform, apiUrl, resolvedUrl, playAudio]);
+  }, [isPlaying, platform, apiUrl, resolvedUrl, playAudio, halt]);
 
   useEffect(() => {
-    return () => {
-      audioRef.current?.pause();
-      cancelAnimationFrame(animRef.current);
-    };
-  }, []);
+    return () => halt();
+  }, [halt]);
 
   return (
     <div className="flex items-center gap-3">
