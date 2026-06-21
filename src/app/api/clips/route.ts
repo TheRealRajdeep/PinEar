@@ -83,6 +83,7 @@ export async function POST(req: NextRequest) {
           startMs: t.startMs,
           endMs: t.endMs,
           displayOrder: i,
+          waveformData: t.waveformBars ?? undefined,
         })),
       },
     },

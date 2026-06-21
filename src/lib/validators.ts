@@ -34,6 +34,7 @@ export const createClipSchema = z.object({
         startMs: z.number().int().min(0),
         endMs: z.number().int().positive(),
         displayOrder: z.number().int().min(0).default(0),
+        waveformBars: z.array(z.number()).optional(),
       })
     )
     .min(1, "At least one track is required"),

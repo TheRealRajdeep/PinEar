@@ -20,6 +20,7 @@ import type { UnifiedSearchResult } from "@/server/music/types";
 interface SelectedTrack extends UnifiedSearchResult {
   startMs: number;
   endMs: number;
+  waveformBars?: number[];
 }
 
 interface ClipPublisherProps {
@@ -60,6 +61,7 @@ export function ClipPublisher({
             startMs: t.startMs,
             endMs: t.endMs,
             displayOrder: i,
+            waveformBars: t.waveformBars,
           })),
         }),
       });

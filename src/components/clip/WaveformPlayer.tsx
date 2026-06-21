@@ -1,43 +1,29 @@
 "use client";
 
-import { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { PlayIcon, PauseIcon } from "@hugeicons/core-free-icons";
 import { formatDuration } from "@/lib/format";
+import { useWaveform } from "@/hooks/useWaveform";
 
 interface WaveformPlayerProps {
   platform: "SOUNDCLOUD" | "YOUTUBE_MUSIC";
   externalId: string;
   startMs: number;
   endMs: number;
+  waveformData?: number[] | null;
 }
 
 const BAR_COUNT = 50;
 
 let activePlayer: (() => void) | null = null;
 
-function generateBars(seed: string): number[] {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i++) {
-    hash = (hash << 5) - hash + seed.charCodeAt(i);
-    hash |= 0;
-  }
-  const bars: number[] = [];
-  for (let i = 0; i < BAR_COUNT; i++) {
-    hash = ((hash * 1103515245 + 12345) & 0x7fffffff);
-    const pos = i / BAR_COUNT;
-    const base = 0.3 + Math.sin(pos * Math.PI) * 0.25;
-    const noise = (hash % 100) / 100 * 0.35;
-    bars.push(Math.min(1, Math.max(0.1, base + noise)));
-  }
-  return bars;
-}
-
 export function WaveformPlayer({
   platform,
   externalId,
   startMs,
   endMs,
+  waveformData,
 }: WaveformPlayerProps) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [progress, setProgress] = useState(0);
@@ -49,9 +35,9 @@ export function WaveformPlayer({
   const clipDuration = endMs - startMs;
   const startSec = startMs / 1000;
 
-  const bars = useMemo(() => generateBars(`${platform}-${externalId}`), [platform, externalId]);
-
   const apiUrl = `/api/music/stream-url?platform=${platform}&id=${externalId}`;
+  const analyzeUrl = waveformData ? null : `${apiUrl}&proxy=1`;
+  const { bars, isReady } = useWaveform(analyzeUrl, BAR_COUNT, waveformData ?? undefined);
 
   const halt = useCallback(() => {
     pendingPlayRef.current?.abort();
@@ -158,18 +144,41 @@ export function WaveformPlayer({
 
       <div className="flex-1 flex items-center gap-[1px] h-8">
         {bars.map((height, i) => {
-          const barProgress = i / BAR_COUNT;
-          const isPlayed = isPlaying && barProgress <= progress;
+          const barPos = i / bars.length;
+          const dist = barPos - progress;
+          const glowSpan = 4 / bars.length;
+
+          let intensity = 0;
+          if (isPlaying) {
+            if (dist < 0) {
+              intensity = 1;
+            } else if (dist < glowSpan) {
+              intensity = 1 - dist / glowSpan;
+            }
+          }
+
+          const scale = isPlaying && Math.abs(dist) < glowSpan * 0.6
+            ? 1 + 0.18 * (1 - Math.abs(dist) / (glowSpan * 0.6))
+            : 1;
+
+          const r = Math.round(136 + (167 - 136) * intensity);
+          const g = Math.round(136 + (139 - 136) * intensity);
+          const b = Math.round(136 + (250 - 136) * intensity);
+          const a = 0.2 + 0.8 * intensity;
 
           return (
             <div
               key={i}
-              className="flex-1 rounded-full transition-colors duration-100"
+              className="flex-1 rounded-full"
               style={{
-                height: `${height * 100}%`,
-                backgroundColor: isPlayed
-                  ? "#a78bfa"
+                height: isReady ? `${height * 100}%` : "2px",
+                backgroundColor: isReady
+                  ? `rgba(${r},${g},${b},${a})`
                   : "rgba(136,136,136,0.2)",
+                transform: `scaleY(${scale})`,
+                transition: isReady
+                  ? "height 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) " + (i * 6) + "ms, background-color 180ms ease, transform 200ms ease"
+                  : "none",
               }}
             />
           );

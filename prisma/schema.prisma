@@ -137,6 +137,7 @@ model ClipTrack {
   startMs      Int
   endMs        Int
   displayOrder Int      @default(0)
+  waveformData Json?
 
   clip Clip @relation(fields: [clipId], references: [id], onDelete: Cascade)
 

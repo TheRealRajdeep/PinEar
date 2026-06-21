@@ -13,6 +13,7 @@ import { PlatformBadge } from "./PlatformBadge";
 import { WaveformPlayer } from "./WaveformPlayer";
 import { timeAgo, formatDuration } from "@/lib/format";
 import { useHaptics } from "@/hooks/useHaptics";
+import { useImageColors } from "@/hooks/useImageColors";
 import type { PlatformName } from "@/server/music/types";
 
 interface ClipTrack {
@@ -27,6 +28,7 @@ interface ClipTrack {
   startMs: number;
   endMs: number;
   displayOrder: number;
+  waveformData: number[] | null;
 }
 
 interface ClipUser {
@@ -52,6 +54,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
   const [liked, setLiked] = useState(clip.isLiked);
   const [likeCount, setLikeCount] = useState(clip._count.likes);
   const { tap, success } = useHaptics();
+  const colors = useImageColors(clip.user.avatarUrl, clip.user.username);
 
   const track = clip.tracks[activeTrackIdx];
   if (!track) return null;
@@ -75,7 +78,12 @@ export function ClipCard({ clip }: { clip: ClipData }) {
 
   return (
     <motion.article
-      className="bg-surface border border-border rounded-2xl overflow-hidden"
+      className="border border-border rounded-2xl overflow-hidden"
+      style={{
+        background: colors
+          ? `linear-gradient(135deg, rgba(${colors.primary.join(",")},0.08), rgba(${colors.secondary.join(",")},0.08) 60%, var(--color-surface))`
+          : "var(--color-surface)",
+      }}
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
     >
@@ -152,11 +160,10 @@ export function ClipCard({ clip }: { clip: ClipData }) {
                   tap();
                   setActiveTrackIdx(i);
                 }}
-                className={`relative px-3 py-1 rounded-full text-[10px] font-semibold transition-all cursor-pointer ${
-                  i === activeTrackIdx
+                className={`relative px-3 py-1 rounded-full text-[10px] font-semibold transition-all cursor-pointer ${i === activeTrackIdx
                     ? "text-white"
                     : "text-muted hover:text-foreground bg-surface-hover"
-                }`}
+                  }`}
               >
                 {i === activeTrackIdx && (
                   <motion.div
@@ -181,6 +188,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
             externalId={track.externalId}
             startMs={track.startMs}
             endMs={track.endMs}
+            waveformData={track.waveformData}
           />
         </div>
       </div>
