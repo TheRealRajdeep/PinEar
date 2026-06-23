@@ -93,7 +93,6 @@ export function WaveformPlayer({
       play();
     } else {
       audio.addEventListener("canplay", play, { once: true, signal: ac.signal });
-      audio.load();
     }
   }, [startSec, tick, halt]);
 

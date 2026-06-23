@@ -8,7 +8,11 @@ import {
   Comment01Icon,
   RepeatIcon,
   MusicNote01Icon,
+  UserAdd01Icon,
+  Tick02Icon,
 } from "@hugeicons/core-free-icons";
+import { useSession } from "next-auth/react";
+import Link from "next/link";
 import { PlatformBadge } from "./PlatformBadge";
 import { WaveformPlayer } from "./WaveformPlayer";
 import { timeAgo, formatDuration } from "@/lib/format";
@@ -24,6 +28,7 @@ interface ClipTrack {
   artist: string;
   albumArtUrl: string | null;
   previewUrl: string | null;
+  sourceUrl: string | null;
   durationMs: number;
   startMs: number;
   endMs: number;
@@ -49,12 +54,42 @@ export interface ClipData {
   isLiked: boolean;
 }
 
+function getSourceUrl(track: ClipTrack) {
+  if (track.sourceUrl) return track.sourceUrl;
+  if (track.platform === "YOUTUBE_MUSIC") {
+    return `https://music.youtube.com/watch?v=${track.externalId}`;
+  }
+  return `https://soundcloud.com/search?q=${encodeURIComponent(`${track.title} ${track.artist}`)}`;
+}
+
+
 export function ClipCard({ clip }: { clip: ClipData }) {
   const [activeTrackIdx, setActiveTrackIdx] = useState(0);
   const [liked, setLiked] = useState(clip.isLiked);
   const [likeCount, setLikeCount] = useState(clip._count.likes);
+  const [following, setFollowing] = useState(false);
+  const [followLoading, setFollowLoading] = useState(false);
   const { tap, success } = useHaptics();
   const colors = useImageColors(clip.user.avatarUrl, clip.user.username);
+  const { data: session } = useSession();
+  const isOwnClip = session?.user?.id === clip.user.id;
+
+  const handleFollow = async () => {
+    tap();
+    setFollowLoading(true);
+    try {
+      const res = await fetch(`/api/users/${clip.user.username}/follow`, {
+        method: "POST",
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setFollowing(data.following);
+        if (data.following) success();
+      }
+    } finally {
+      setFollowLoading(false);
+    }
+  };
 
   const track = clip.tracks[activeTrackIdx];
   if (!track) return null;
@@ -89,7 +124,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
     >
       {/* User header */}
       <div className="flex items-center gap-3 px-4 pt-4 pb-3">
-        <div className="w-9 h-9 rounded-full bg-surface-hover overflow-hidden flex-shrink-0 border border-border">
+        <Link href={`/profile/${clip.user.username}`} className="w-9 h-9 rounded-full bg-surface-hover overflow-hidden flex-shrink-0 border border-border">
           {clip.user.avatarUrl ? (
             <img
               src={clip.user.avatarUrl}
@@ -103,15 +138,32 @@ export function ClipCard({ clip }: { clip: ClipData }) {
               </span>
             </div>
           )}
-        </div>
-        <div className="flex-1 min-w-0">
+        </Link>
+        <Link href={`/profile/${clip.user.username}`} className="flex-1 min-w-0">
           <p className="text-sm font-semibold truncate">
             {clip.user.displayName || clip.user.username}
           </p>
           <p className="text-[11px] text-muted">
             @{clip.user.username} · {timeAgo(clip.createdAt)}
           </p>
-        </div>
+        </Link>
+        {!isOwnClip && (
+          <button
+            onClick={handleFollow}
+            disabled={followLoading}
+            className={`flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium transition-all active:scale-[0.96] cursor-pointer ${
+              following
+                ? "bg-surface border border-border text-muted hover:bg-surface-hover"
+                : "bg-accent text-white hover:bg-accent-hover"
+            }`}
+          >
+            <HugeiconsIcon
+              icon={following ? Tick02Icon : UserAdd01Icon}
+              size={14}
+            />
+            {following ? "Following" : "Follow"}
+          </button>
+        )}
       </div>
 
       {/* Caption */}
@@ -122,9 +174,23 @@ export function ClipCard({ clip }: { clip: ClipData }) {
       )}
 
       {/* Track card */}
-      <div className="mx-4 mb-3 rounded-xl bg-background border border-border overflow-hidden">
+      <div className="mx-4 mb-3 rounded-xl bg-background border border-border overflow-hidden relative">
+        {/* Platform source link */}
+        <a
+          href={getSourceUrl(track)}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="absolute top-2.5 right-2.5 z-10 opacity-70 hover:opacity-100 transition-opacity"
+        >
+          <img
+            src={track.platform === "YOUTUBE_MUSIC" ? "/icons/youtube.png" : "/icons/soundcloud.png"}
+            alt={track.platform === "YOUTUBE_MUSIC" ? "YouTube Music" : "SoundCloud"}
+            className="w-7 h-7 object-contain rounded-md"
+          />
+        </a>
+
         {/* Album art + track info */}
-        <div className="flex items-center gap-3 p-3">
+        <div className="flex items-center gap-3 p-3 pr-12">
           <div className="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 bg-surface-hover">
             {track.albumArtUrl ? (
               <img

@@ -47,6 +47,7 @@ export const youtubeMusicProvider: MusicProvider = {
       artist: track.artist?.name || "Unknown",
       albumName: track.album?.name,
       albumArtUrl: track.thumbnails?.sort((a, b) => b.width - a.width)[0]?.url,
+      sourceUrl: `https://music.youtube.com/watch?v=${track.videoId}`,
       durationMs: (track.duration || 0) * 1000,
     }));
 

@@ -9,11 +9,13 @@ export async function GET(req: NextRequest) {
   const userId = session?.user?.id;
 
   const cursor = req.nextUrl.searchParams.get("cursor");
+  const authorId = req.nextUrl.searchParams.get("userId");
   const limit = 20;
 
   const clips = await prisma.clip.findMany({
     take: limit + 1,
     ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    ...(authorId ? { where: { userId: authorId } } : {}),
     orderBy: { createdAt: "desc" },
     include: {
       user: {
@@ -79,6 +81,7 @@ export async function POST(req: NextRequest) {
           albumName: t.albumName,
           albumArtUrl: t.albumArtUrl,
           previewUrl: t.previewUrl,
+          sourceUrl: t.sourceUrl,
           durationMs: t.durationMs,
           startMs: t.startMs,
           endMs: t.endMs,

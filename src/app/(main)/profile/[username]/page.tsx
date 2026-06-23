@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -11,6 +11,8 @@ import {
   Calendar03Icon,
 } from "@hugeicons/core-free-icons";
 import Link from "next/link";
+import { ClipCard } from "@/components/clip/ClipCard";
+import type { ClipData } from "@/components/clip/ClipCard";
 
 type UserProfile = {
   id: string;
@@ -32,6 +34,7 @@ type UserProfile = {
 
 export default function ProfilePage() {
   const params = useParams<{ username: string }>();
+  const queryClient = useQueryClient();
 
   const { data: user, isLoading } = useQuery<UserProfile>({
     queryKey: ["user", params.username],
@@ -39,6 +42,39 @@ export default function ProfilePage() {
       const res = await fetch(`/api/users/${params.username}`);
       if (!res.ok) throw new Error("User not found");
       return res.json();
+    },
+  });
+
+  const toggleFollow = useMutation({
+    mutationFn: async () => {
+      const res = await fetch(`/api/users/${params.username}/follow`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("Failed to follow");
+      return res.json() as Promise<{ following: boolean }>;
+    },
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: ["user", params.username] });
+      const prev = queryClient.getQueryData<UserProfile>(["user", params.username]);
+      if (prev) {
+        queryClient.setQueryData<UserProfile>(["user", params.username], {
+          ...prev,
+          isFollowing: !prev.isFollowing,
+          _count: {
+            ...prev._count,
+            followers: prev._count.followers + (prev.isFollowing ? -1 : 1),
+          },
+        });
+      }
+      return { prev };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.prev) {
+        queryClient.setQueryData(["user", params.username], context.prev);
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["user", params.username] });
     },
   });
 
@@ -130,6 +166,8 @@ export default function ProfilePage() {
         {!user.isOwnProfile && (
           <div className="flex gap-2">
             <button
+              onClick={() => toggleFollow.mutate()}
+              disabled={toggleFollow.isPending}
               className={`flex-1 py-2 px-4 rounded-xl text-sm font-medium transition-all active:scale-[0.98] cursor-pointer ${
                 user.isFollowing
                   ? "bg-surface border border-border text-foreground hover:bg-surface-hover"
@@ -148,6 +186,24 @@ export default function ProfilePage() {
         )}
       </motion.div>
 
+      <ProfileClips userId={user.id} clipCount={user._count.clips} />
+    </div>
+  );
+}
+
+function ProfileClips({ userId, clipCount }: { userId: string; clipCount: number }) {
+  const { data, isLoading } = useQuery<{ clips: ClipData[] }>({
+    queryKey: ["clips", userId],
+    queryFn: async () => {
+      const res = await fetch(`/api/clips?userId=${userId}`);
+      if (!res.ok) throw new Error("Failed to load clips");
+      return res.json();
+    },
+    enabled: clipCount > 0,
+  });
+
+  if (clipCount === 0 || (!isLoading && !data?.clips?.length)) {
+    return (
       <div className="border-t border-border pt-6">
         <motion.div
           className="flex flex-col items-center justify-center py-16 text-center"
@@ -161,6 +217,22 @@ export default function ProfilePage() {
           <p className="text-sm text-muted">No clips yet</p>
         </motion.div>
       </div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="border-t border-border pt-6 flex justify-center py-12">
+        <div className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="border-t border-border pt-6 space-y-4">
+      {data!.clips.map((clip) => (
+        <ClipCard key={clip.id} clip={clip} />
+      ))}
     </div>
   );
 }

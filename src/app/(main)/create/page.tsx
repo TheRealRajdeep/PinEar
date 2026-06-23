@@ -31,7 +31,7 @@ function muffleAudio(audio: HTMLAudioElement): MuffledAudio {
   filter.frequency.value = 350;
   filter.Q.value = 0.5;
   const gain = ctx.createGain();
-  gain.gain.value = 0.4;
+  gain.gain.value = 1.0;
 
   source.connect(filter);
   filter.connect(gain);

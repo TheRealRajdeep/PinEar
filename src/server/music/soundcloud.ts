@@ -81,6 +81,7 @@ export const soundcloudProvider: MusicProvider = {
       title: track.title,
       artist: track.user.username,
       albumArtUrl: track.artwork_url?.replace("-large", "-t500x500") ?? undefined,
+      sourceUrl: track.permalink_url,
       durationMs: track.duration,
     }));
   },

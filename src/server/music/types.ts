@@ -8,6 +8,7 @@ export interface UnifiedSearchResult {
   albumName?: string;
   albumArtUrl?: string;
   previewUrl?: string;
+  sourceUrl?: string;
   durationMs: number;
 }
 

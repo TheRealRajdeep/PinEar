@@ -1,9 +1,77 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { getStreamUrl, type PlatformName } from "@/server/music";
+import { getStreamUrl, type PlatformName, type StreamInfo } from "@/server/music";
+import { cacheGet, TTL } from "@/lib/redis";
 
 const VALID_PLATFORMS: PlatformName[] = ["SOUNDCLOUD", "YOUTUBE_MUSIC"];
+
+interface CachedAudio {
+  buffer: Buffer;
+  contentType: string;
+  cachedAt: number;
+}
+
+const audioCache = new Map<string, CachedAudio>();
+const inflightFetches = new Map<string, Promise<CachedAudio>>();
+const CACHE_TTL = 10 * 60 * 1000;
+const MAX_CACHE_ENTRIES = 15;
+
+function evictStale() {
+  const now = Date.now();
+  for (const [key, entry] of audioCache) {
+    if (now - entry.cachedAt > CACHE_TTL) audioCache.delete(key);
+  }
+  if (audioCache.size > MAX_CACHE_ENTRIES) {
+    const oldest = [...audioCache.entries()].sort((a, b) => a[1].cachedAt - b[1].cachedAt);
+    for (let i = 0; i < oldest.length - MAX_CACHE_ENTRIES; i++) {
+      audioCache.delete(oldest[i][0]);
+    }
+  }
+}
+
+async function fetchAndCache(cacheKey: string, streamUrl: string): Promise<CachedAudio> {
+  const audioRes = await fetch(streamUrl, {
+    headers: { Range: "bytes=0-" },
+  });
+  if (!audioRes.ok && audioRes.status !== 206) throw new Error("Stream fetch failed");
+
+  const arrayBuffer = await audioRes.arrayBuffer();
+  const entry: CachedAudio = {
+    buffer: Buffer.from(arrayBuffer),
+    contentType: audioRes.headers.get("Content-Type") || "audio/mp4",
+    cachedAt: Date.now(),
+  };
+
+  evictStale();
+  audioCache.set(cacheKey, entry);
+  inflightFetches.delete(cacheKey);
+  return entry;
+}
+
+function serveFromBuffer(cached: CachedAudio, rangeHeader: string | null): NextResponse {
+  const total = cached.buffer.length;
+  const headers = new Headers();
+  headers.set("Content-Type", cached.contentType);
+  headers.set("Accept-Ranges", "bytes");
+  headers.set("Cache-Control", "public, max-age=600");
+
+  if (rangeHeader) {
+    const match = rangeHeader.match(/bytes=(\d+)-(\d*)/);
+    if (match) {
+      const start = parseInt(match[1], 10);
+      const end = match[2] ? parseInt(match[2], 10) : total - 1;
+      const chunk = cached.buffer.subarray(start, end + 1);
+
+      headers.set("Content-Range", `bytes ${start}-${end}/${total}`);
+      headers.set("Content-Length", String(chunk.length));
+      return new NextResponse(new Uint8Array(chunk), { status: 206, headers });
+    }
+  }
+
+  headers.set("Content-Length", String(total));
+  return new NextResponse(new Uint8Array(cached.buffer), { status: 200, headers });
+}
 
 export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
@@ -19,36 +87,39 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing platform or id" }, { status: 400 });
   }
 
-  const stream = await getStreamUrl(platform, id);
+  // Cache the resolved stream URL — avoids re-calling SoundCloud/YouTube every play
+  const streamCacheKey = `stream:${platform}:${id}`;
+  const stream = await cacheGet<StreamInfo | null>(
+    streamCacheKey,
+    TTL.STREAM_URL,
+    () => getStreamUrl(platform, id)
+  );
   if (!stream) {
     return NextResponse.json({ error: "No stream available" }, { status: 404 });
   }
 
-  // For YouTube: proxy the audio bytes through our server to bypass CORS
   if (proxy || platform === "YOUTUBE_MUSIC") {
-    const audioRes = await fetch(stream.url, {
-      headers: { Range: req.headers.get("range") || "bytes=0-" },
-    });
+    const cacheKey = `${platform}:${id}`;
+    const rangeHeader = req.headers.get("range");
 
-    if (!audioRes.ok && audioRes.status !== 206) {
+    const cached = audioCache.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt < CACHE_TTL) {
+      return serveFromBuffer(cached, rangeHeader);
+    }
+
+    try {
+      let fetchPromise = inflightFetches.get(cacheKey);
+      if (!fetchPromise) {
+        fetchPromise = fetchAndCache(cacheKey, stream.url);
+        inflightFetches.set(cacheKey, fetchPromise);
+      }
+
+      const entry = await fetchPromise;
+      return serveFromBuffer(entry, rangeHeader);
+    } catch {
+      inflightFetches.delete(cacheKey);
       return NextResponse.json({ error: "Stream fetch failed" }, { status: 502 });
     }
-
-    const headers = new Headers();
-    headers.set("Content-Type", audioRes.headers.get("Content-Type") || "audio/mp4");
-    headers.set("Accept-Ranges", "bytes");
-    if (audioRes.headers.get("Content-Length")) {
-      headers.set("Content-Length", audioRes.headers.get("Content-Length")!);
-    }
-    if (audioRes.headers.get("Content-Range")) {
-      headers.set("Content-Range", audioRes.headers.get("Content-Range")!);
-    }
-    headers.set("Cache-Control", "public, max-age=3600");
-
-    return new NextResponse(audioRes.body, {
-      status: audioRes.status,
-      headers,
-    });
   }
 
   return NextResponse.json(stream);

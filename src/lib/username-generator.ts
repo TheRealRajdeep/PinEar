@@ -13,7 +13,7 @@ export async function generateUniqueUsername(): Promise<string> {
       style: "capital",
     });
     const suffix = Math.floor(1000 + Math.random() * 9000);
-    const username = `${name}${suffix}`;
+    const username = `${name.slice(0, 16)}${suffix}`;
 
     const exists = await prisma.user.findUnique({
       where: { username },
@@ -23,6 +23,5 @@ export async function generateUniqueUsername(): Promise<string> {
     if (!exists) return username;
   }
 
-  const fallback = `User${Date.now().toString(36)}`;
-  return fallback;
+  return `User${Date.now().toString(36)}`.slice(0, 20);
 }

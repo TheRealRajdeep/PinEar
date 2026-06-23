@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "framer-motion";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowLeft01Icon,
@@ -37,6 +37,7 @@ export function ClipPublisher({
   onBack,
 }: ClipPublisherProps) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [caption, setCaption] = useState("");
   const [isCloseFriends, setIsCloseFriends] = useState(false);
   const { tap, success, error: hapticError } = useHaptics();
@@ -57,6 +58,7 @@ export function ClipPublisher({
             albumName: t.albumName,
             albumArtUrl: t.albumArtUrl,
             previewUrl: t.previewUrl,
+            sourceUrl: t.sourceUrl,
             durationMs: t.durationMs,
             startMs: t.startMs,
             endMs: t.endMs,
@@ -73,6 +75,7 @@ export function ClipPublisher({
     },
     onSuccess: () => {
       success();
+      queryClient.invalidateQueries({ queryKey: ["feed"] });
       router.push("/feed");
     },
     onError: () => {

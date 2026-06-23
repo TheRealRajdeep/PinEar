@@ -133,6 +133,7 @@ model ClipTrack {
   albumName    String?
   albumArtUrl  String?
   previewUrl   String?
+  sourceUrl    String?
   durationMs   Int
   startMs      Int
   endMs        Int

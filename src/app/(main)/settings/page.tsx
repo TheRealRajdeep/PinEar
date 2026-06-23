@@ -1,7 +1,7 @@
 "use client";
 
 import { useSession, signOut } from "next-auth/react";
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion } from "framer-motion";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -30,15 +30,18 @@ export default function SettingsPage() {
     isPrivate: false,
   });
 
-  const isLoaded = !!user;
-  if (isLoaded && !form.username && user.username) {
-    setForm({
-      username: user.username,
-      displayName: user.displayName || "",
-      bio: user.bio || "",
-      isPrivate: user.isPrivate,
-    });
-  }
+  const formInitialized = useRef(false);
+  useEffect(() => {
+    if (user?.username && !formInitialized.current) {
+      formInitialized.current = true;
+      setForm({
+        username: user.username,
+        displayName: user.displayName || "",
+        bio: user.bio || "",
+        isPrivate: user.isPrivate,
+      });
+    }
+  }, [user]);
 
   const saveProfile = useMutation({
     mutationFn: async () => {

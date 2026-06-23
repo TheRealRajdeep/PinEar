@@ -1,26 +1,55 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { MusicNote02Icon, Loading03Icon } from "@hugeicons/core-free-icons";
 import { ClipCard, type ClipData } from "@/components/clip/ClipCard";
 
+type FeedPage = { clips: ClipData[]; nextCursor: string | null };
+
 export default function FeedPage() {
   const { data: session } = useSession();
 
-  const { data, isLoading } = useQuery({
+  const {
+    data,
+    isLoading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery<FeedPage>({
     queryKey: ["feed"],
-    queryFn: async () => {
-      const res = await fetch("/api/clips");
+    queryFn: async ({ pageParam }) => {
+      const url = pageParam ? `/api/clips?cursor=${pageParam}` : "/api/clips";
+      const res = await fetch(url);
       if (!res.ok) throw new Error("Failed to load feed");
-      return res.json() as Promise<{ clips: ClipData[]; nextCursor: string | null }>;
+      return res.json();
     },
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
     staleTime: 60 * 1000,
   });
 
-  const clips = data?.clips || [];
+  const loaderRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = loaderRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
+        }
+      },
+      { threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const clips = data?.pages.flatMap((p) => p.clips) || [];
 
   return (
     <div>
@@ -57,6 +86,11 @@ export default function FeedPage() {
                 <ClipCard clip={clip} />
               </motion.div>
             ))}
+            <div ref={loaderRef} className="flex justify-center py-8">
+              {isFetchingNextPage && (
+                <HugeiconsIcon icon={Loading03Icon} size={20} className="text-accent animate-spin" />
+              )}
+            </div>
           </motion.div>
         )}
 

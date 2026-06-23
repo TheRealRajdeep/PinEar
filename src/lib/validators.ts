@@ -30,6 +30,7 @@ export const createClipSchema = z.object({
         albumName: z.string().optional(),
         albumArtUrl: z.string().optional().nullable(),
         previewUrl: z.string().optional().nullable(),
+        sourceUrl: z.string().optional().nullable(),
         durationMs: z.number().int().positive(),
         startMs: z.number().int().min(0),
         endMs: z.number().int().positive(),

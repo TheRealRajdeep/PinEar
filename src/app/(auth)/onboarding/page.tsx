@@ -2,7 +2,7 @@
 
 import { useSession } from "next-auth/react";
 import { useRouter } from "next/navigation";
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { motion } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -21,6 +21,12 @@ export default function OnboardingPage() {
   const [username, setUsername] = useState(session?.user?.username || "");
   const [isEditing, setIsEditing] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (session?.user?.username && !username) {
+      setUsername(session.user.username);
+    }
+  }, [session?.user?.username]);
 
   const saveUsername = useMutation({
     mutationFn: async (newUsername: string) => {

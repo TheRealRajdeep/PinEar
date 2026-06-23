@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ["unsociable-roguishly-concetta.ngrok-free.dev"],
+  allowedDevOrigins: ["blimp-numerous-stubbly.ngrok-free.dev"],
 };
 
 export default nextConfig;
