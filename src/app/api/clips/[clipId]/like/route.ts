@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { counterIncr, counterDecr, cacheInvalidateMany, cacheInvalidate } from "@/lib/redis";
 
 export async function POST(
   _req: NextRequest,
@@ -18,9 +19,32 @@ export async function POST(
     await prisma.like.create({
       data: { userId: session.user.id, clipId },
     });
+
+    const clip = await prisma.clip.findUnique({
+      where: { id: clipId },
+      select: { userId: true },
+    });
+    if (clip && clip.userId !== session.user.id) {
+      prisma.notification.create({
+        data: {
+          recipientId: clip.userId,
+          actorId: session.user.id,
+          type: "LIKE",
+          clipId,
+        },
+      }).then(() => {
+        cacheInvalidate(`notif:unread:${clip.userId}`).catch(() => {});
+      }).catch(() => {});
+    }
   } catch {
     // Already liked — ignore duplicate
   }
+
+  counterIncr(`stats:likes:${clipId}`).catch(() => {});
+  cacheInvalidateMany(
+    `feed:discover:${session.user.id}`,
+    `feed:following:${session.user.id}`
+  ).catch(() => {});
 
   return NextResponse.json({ liked: true });
 }
@@ -39,6 +63,12 @@ export async function DELETE(
   await prisma.like.deleteMany({
     where: { userId: session.user.id, clipId },
   });
+
+  counterDecr(`stats:likes:${clipId}`).catch(() => {});
+  cacheInvalidateMany(
+    `feed:discover:${session.user.id}`,
+    `feed:following:${session.user.id}`
+  ).catch(() => {});
 
   return NextResponse.json({ liked: false });
 }

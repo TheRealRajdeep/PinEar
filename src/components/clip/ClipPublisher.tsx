@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { motion } from "framer-motion";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
+import { motion, AnimatePresence } from "framer-motion";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   ArrowLeft01Icon,
@@ -11,7 +12,10 @@ import {
   Delete01Icon,
   Loading03Icon,
   SentIcon,
+  UserRemove01Icon,
+  Cancel01Icon,
 } from "@hugeicons/core-free-icons";
+import { useDebounce } from "@/hooks/useDebounce";
 import { PlatformBadge } from "./PlatformBadge";
 import { formatDuration } from "@/lib/format";
 import { useHaptics } from "@/hooks/useHaptics";
@@ -37,10 +41,33 @@ export function ClipPublisher({
   onBack,
 }: ClipPublisherProps) {
   const router = useRouter();
+  const { data: session } = useSession();
   const queryClient = useQueryClient();
   const [caption, setCaption] = useState("");
   const [isCloseFriends, setIsCloseFriends] = useState(false);
+  const [excludedUsers, setExcludedUsers] = useState<string[]>([]);
+  const [excludeQuery, setExcludeQuery] = useState("");
+  const [showExcludeSearch, setShowExcludeSearch] = useState(false);
+  const debouncedExcludeQuery = useDebounce(excludeQuery, 300);
+  const excludeInputRef = useRef<HTMLInputElement>(null);
   const { tap, success, error: hapticError } = useHaptics();
+
+  const cleanExcludeQuery = debouncedExcludeQuery.replace(/^@/, "");
+  const myUsername = (session?.user as { username?: string } | undefined)?.username;
+
+  const { data: followerResults } = useQuery<{ users: { id: string; username: string; displayName: string | null; avatarUrl: string | null }[] }>({
+    queryKey: ["exclude-search", cleanExcludeQuery],
+    queryFn: async () => {
+      const res = await fetch(`/api/users/${myUsername}/followers?q=${encodeURIComponent(cleanExcludeQuery)}`);
+      if (!res.ok) return { users: [] };
+      return res.json();
+    },
+    enabled: cleanExcludeQuery.length >= 1 && !!myUsername,
+  });
+
+  const filteredSuggestions = (followerResults?.users || []).filter(
+    (u) => !excludedUsers.includes(u.username)
+  );
 
   const publishClip = useMutation({
     mutationFn: async () => {
@@ -50,6 +77,7 @@ export function ClipPublisher({
         body: JSON.stringify({
           caption: caption.trim() || undefined,
           isCloseFriendsOnly: isCloseFriends,
+          excludedUsernames: excludedUsers,
           tracks: tracks.map((t, i) => ({
             platform: t.platform,
             externalId: t.externalId,
@@ -206,6 +234,120 @@ export function ClipPublisher({
             transition={{ type: "spring", stiffness: 500, damping: 30 }}
           />
         </button>
+      </motion.div>
+
+      {/* Exclude users */}
+      <motion.div
+        className="mb-6"
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.2 }}
+      >
+        <button
+          type="button"
+          onClick={() => {
+            tap();
+            setShowExcludeSearch((v) => !v);
+            if (!showExcludeSearch) {
+              setTimeout(() => excludeInputRef.current?.focus(), 100);
+            }
+          }}
+          className="flex items-center gap-2 text-sm text-muted hover:text-foreground transition-colors cursor-pointer"
+        >
+          <HugeiconsIcon icon={UserRemove01Icon} size={16} />
+          <span>Hide from specific people</span>
+          {excludedUsers.length > 0 && (
+            <span className="text-xs bg-accent/20 text-accent px-1.5 py-0.5 rounded-full">
+              {excludedUsers.length}
+            </span>
+          )}
+        </button>
+
+        <AnimatePresence>
+          {showExcludeSearch && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1, overflow: "visible" }}
+              exit={{ height: 0, opacity: 0, overflow: "hidden" }}
+              style={{ overflow: "hidden" }}
+            >
+              <div className="mt-3 space-y-2">
+                {excludedUsers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {excludedUsers.map((username) => (
+                      <motion.button
+                        key={username}
+                        onClick={() => {
+                          tap();
+                          setExcludedUsers((prev) => prev.filter((u) => u !== username));
+                        }}
+                        className="flex items-center gap-1 px-2.5 py-1 bg-danger/10 border border-danger/20
+                          text-danger text-xs rounded-full hover:bg-danger/20 transition-colors cursor-pointer"
+                        initial={{ scale: 0.8, opacity: 0 }}
+                        animate={{ scale: 1, opacity: 1 }}
+                        exit={{ scale: 0.8, opacity: 0 }}
+                      >
+                        @{username}
+                        <HugeiconsIcon icon={Cancel01Icon} size={12} />
+                      </motion.button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="relative">
+                  <input
+                    ref={excludeInputRef}
+                    value={excludeQuery}
+                    onChange={(e) => setExcludeQuery(e.target.value)}
+                    placeholder="Search followers to exclude..."
+                    className="w-full bg-surface border border-border rounded-xl px-3 py-2 text-sm
+                      outline-none focus:border-accent/50 transition-colors placeholder:text-muted/50"
+                  />
+
+                  <AnimatePresence>
+                    {filteredSuggestions.length > 0 && cleanExcludeQuery.length >= 1 && (
+                      <motion.div
+                        className="absolute top-full left-0 right-0 mt-1 bg-surface border border-border
+                          rounded-xl overflow-hidden z-10 shadow-lg shadow-black/30"
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                      >
+                        {filteredSuggestions.slice(0, 5).map((user) => (
+                          <button
+                            key={user.id}
+                            onClick={() => {
+                              tap();
+                              setExcludedUsers((prev) => [...prev, user.username]);
+                              setExcludeQuery("");
+                            }}
+                            className="w-full flex items-center gap-2.5 px-3 py-2.5 hover:bg-surface-hover
+                              transition-colors text-left cursor-pointer"
+                          >
+                            <div className="w-7 h-7 rounded-full bg-accent/20 border border-accent/30
+                              flex items-center justify-center text-[10px] font-bold text-accent shrink-0">
+                              {user.avatarUrl ? (
+                                <img src={user.avatarUrl} alt="" className="w-full h-full rounded-full object-cover" />
+                              ) : (
+                                (user.displayName || user.username)[0].toUpperCase()
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-medium truncate">
+                                {user.displayName || user.username}
+                              </p>
+                              <p className="text-[11px] text-muted">@{user.username}</p>
+                            </div>
+                          </button>
+                        ))}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.div>
 
       {/* Publish button */}

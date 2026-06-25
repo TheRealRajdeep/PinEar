@@ -118,9 +118,21 @@ model Clip {
   comments      Comment[]
   reposts       Repost[]
   notifications Notification[]
+  exclusions    ClipExclusion[]
 
   @@index([userId])
   @@index([createdAt])
+}
+
+model ClipExclusion {
+  id     String @id @default(cuid())
+  clipId String
+  userId String
+
+  clip Clip @relation(fields: [clipId], references: [id], onDelete: Cascade)
+
+  @@unique([clipId, userId])
+  @@index([userId])
 }
 
 model ClipTrack {

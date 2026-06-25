@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   FavouriteIcon,
@@ -15,6 +15,7 @@ import { useSession } from "next-auth/react";
 import Link from "next/link";
 import { PlatformBadge } from "./PlatformBadge";
 import { WaveformPlayer } from "./WaveformPlayer";
+import { CommentSheet } from "./CommentSheet";
 import { timeAgo, formatDuration } from "@/lib/format";
 import { useHaptics } from "@/hooks/useHaptics";
 import { useImageColors } from "@/hooks/useImageColors";
@@ -52,6 +53,9 @@ export interface ClipData {
   tracks: ClipTrack[];
   _count: { likes: number; comments: number; reposts: number };
   isLiked: boolean;
+  isReposted: boolean;
+  isFollowing: boolean;
+  repostedBy: { username: string; displayName: string | null } | null;
 }
 
 function getSourceUrl(track: ClipTrack) {
@@ -67,7 +71,11 @@ export function ClipCard({ clip }: { clip: ClipData }) {
   const [activeTrackIdx, setActiveTrackIdx] = useState(0);
   const [liked, setLiked] = useState(clip.isLiked);
   const [likeCount, setLikeCount] = useState(clip._count.likes);
-  const [following, setFollowing] = useState(false);
+  const [reposted, setReposted] = useState(clip.isReposted);
+  const [repostCount, setRepostCount] = useState(clip._count.reposts);
+  const [commentCount, setCommentCount] = useState(clip._count.comments);
+  const [showComments, setShowComments] = useState(false);
+  const [following, setFollowing] = useState(clip.isFollowing);
   const [followLoading, setFollowLoading] = useState(false);
   const { tap, success } = useHaptics();
   const colors = useImageColors(clip.user.avatarUrl, clip.user.username);
@@ -111,6 +119,24 @@ export function ClipCard({ clip }: { clip: ClipData }) {
     }
   };
 
+  const handleRepost = async () => {
+    if (isOwnClip) return;
+    tap();
+    const wasReposted = reposted;
+    setReposted(!wasReposted);
+    setRepostCount((c) => c + (wasReposted ? -1 : 1));
+    if (!wasReposted) success();
+
+    try {
+      await fetch(`/api/clips/${clip.id}/repost`, {
+        method: wasReposted ? "DELETE" : "POST",
+      });
+    } catch {
+      setReposted(wasReposted);
+      setRepostCount((c) => c + (wasReposted ? 1 : -1));
+    }
+  };
+
   return (
     <motion.article
       className="border border-border rounded-2xl overflow-hidden"
@@ -122,6 +148,19 @@ export function ClipCard({ clip }: { clip: ClipData }) {
       initial={{ opacity: 0, y: 15 }}
       animate={{ opacity: 1, y: 0 }}
     >
+      {/* Reposted by attribution */}
+      {clip.repostedBy && (
+        <div className="flex items-center gap-1.5 px-4 pt-3 pb-0">
+          <HugeiconsIcon icon={RepeatIcon} size={14} className="text-muted" />
+          <Link
+            href={`/profile/${clip.repostedBy.username}`}
+            className="text-xs text-muted hover:underline"
+          >
+            {clip.repostedBy.displayName || clip.repostedBy.username} reposted
+          </Link>
+        </div>
+      )}
+
       {/* User header */}
       <div className="flex items-center gap-3 px-4 pt-4 pb-3">
         <Link href={`/profile/${clip.user.username}`} className="w-9 h-9 rounded-full bg-surface-hover overflow-hidden flex-shrink-0 border border-border">
@@ -278,28 +317,52 @@ export function ClipCard({ clip }: { clip: ClipData }) {
           )}
         </button>
 
-        <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group">
+        <button
+          onClick={() => {
+            tap();
+            setShowComments(true);
+          }}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group"
+        >
           <HugeiconsIcon
             icon={Comment01Icon}
             size={18}
             className="text-muted group-hover:text-foreground"
           />
-          {clip._count.comments > 0 && (
-            <span className="text-xs text-muted">{clip._count.comments}</span>
+          {commentCount > 0 && (
+            <span className="text-xs text-muted">{commentCount}</span>
           )}
         </button>
 
-        <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group">
+        <button
+          onClick={handleRepost}
+          disabled={isOwnClip}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group disabled:opacity-30 disabled:cursor-not-allowed"
+        >
           <HugeiconsIcon
             icon={RepeatIcon}
             size={18}
-            className="text-muted group-hover:text-foreground"
+            className={reposted ? "text-emerald-500" : "text-muted group-hover:text-foreground"}
           />
-          {clip._count.reposts > 0 && (
-            <span className="text-xs text-muted">{clip._count.reposts}</span>
+          {repostCount > 0 && (
+            <span className={`text-xs ${reposted ? "text-emerald-500" : "text-muted"}`}>
+              {repostCount}
+            </span>
           )}
         </button>
       </div>
+
+      <AnimatePresence>
+        {showComments && (
+          <CommentSheet
+            clipId={clip.id}
+            clipOwnerId={clip.user.id}
+            currentUserId={session?.user?.id}
+            onClose={() => setShowComments(false)}
+            onCountChange={(delta) => setCommentCount((c) => c + delta)}
+          />
+        )}
+      </AnimatePresence>
     </motion.article>
   );
 }

@@ -25,6 +25,7 @@ export async function GET(
           followers: true,
           following: true,
           clips: true,
+          reposts: true,
         },
       },
     },

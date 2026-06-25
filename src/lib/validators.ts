@@ -20,6 +20,7 @@ export const updateProfileSchema = z.object({
 export const createClipSchema = z.object({
   caption: z.string().max(500).optional(),
   isCloseFriendsOnly: z.boolean().default(false),
+  excludedUsernames: z.array(z.string()).max(50).default([]),
   tracks: z
     .array(
       z.object({

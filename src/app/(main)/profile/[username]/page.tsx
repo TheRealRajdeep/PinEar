@@ -1,18 +1,22 @@
 "use client";
 
+import { useState } from "react";
 import { useParams } from "next/navigation";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { motion } from "framer-motion";
+import { motion, AnimatePresence } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
   MusicNote02Icon,
   Settings01Icon,
-  PencilEdit01Icon,
   Calendar03Icon,
+  RepeatIcon,
 } from "@hugeicons/core-free-icons";
 import Link from "next/link";
 import { ClipCard } from "@/components/clip/ClipCard";
 import type { ClipData } from "@/components/clip/ClipCard";
+import { FollowListModal } from "@/components/follow/FollowListModal";
+
+type ProfileTab = "clips" | "reposts";
 
 type UserProfile = {
   id: string;
@@ -29,12 +33,15 @@ type UserProfile = {
     followers: number;
     following: number;
     clips: number;
+    reposts: number;
   };
 };
 
 export default function ProfilePage() {
   const params = useParams<{ username: string }>();
   const queryClient = useQueryClient();
+  const [listModal, setListModal] = useState<"followers" | "following" | null>(null);
+  const [profileTab, setProfileTab] = useState<ProfileTab>("clips");
 
   const { data: user, isLoading } = useQuery<UserProfile>({
     queryKey: ["user", params.username],
@@ -137,19 +144,25 @@ export default function ProfilePage() {
           <p className="text-sm text-foreground/80 mb-4">{user.bio}</p>
         )}
 
-        <div className="flex items-center gap-4 text-sm mb-4">
-          <div>
+        <div className="flex items-center gap-1 text-sm mb-4">
+          <div className="px-2 py-1 rounded-lg">
             <span className="font-semibold">{user._count.clips}</span>
             <span className="text-muted ml-1">clips</span>
           </div>
-          <div>
+          <button
+            onClick={() => setListModal("followers")}
+            className="px-2 py-1 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
+          >
             <span className="font-semibold">{user._count.followers}</span>
             <span className="text-muted ml-1">followers</span>
-          </div>
-          <div>
+          </button>
+          <button
+            onClick={() => setListModal("following")}
+            className="px-2 py-1 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer"
+          >
             <span className="font-semibold">{user._count.following}</span>
             <span className="text-muted ml-1">following</span>
-          </div>
+          </button>
         </div>
 
         <div className="flex items-center gap-2 text-xs text-muted mb-6">
@@ -177,16 +190,53 @@ export default function ProfilePage() {
               {user.isFollowing ? "Following" : "Follow"}
             </button>
 
-            {user.isFollowing && (
-              <button className="py-2 px-4 rounded-xl text-sm font-medium bg-surface border border-border hover:bg-surface-hover transition-all active:scale-[0.98] cursor-pointer">
-                <HugeiconsIcon icon={PencilEdit01Icon} size={16} />
-              </button>
-            )}
           </div>
         )}
       </motion.div>
 
-      <ProfileClips userId={user.id} clipCount={user._count.clips} />
+      {/* Clips / Reposts tabs */}
+      <div className="relative flex bg-surface border border-border rounded-full p-0.5 mb-6 w-fit">
+        {(["clips", "reposts"] as const).map((t) => (
+          <button
+            key={t}
+            onClick={() => setProfileTab(t)}
+            className={`relative z-10 px-4 py-1.5 text-xs font-medium rounded-full transition-colors cursor-pointer ${
+              profileTab === t ? "text-white" : "text-muted hover:text-foreground"
+            }`}
+          >
+            {profileTab === t && (
+              <motion.div
+                layoutId="profile-tab-pill"
+                className="absolute inset-0 bg-accent rounded-full"
+                transition={{ type: "spring", damping: 25, stiffness: 300 }}
+              />
+            )}
+            <span className="relative capitalize">{t}</span>
+          </button>
+        ))}
+      </div>
+
+      <AnimatePresence mode="wait">
+        {profileTab === "clips" ? (
+          <motion.div key="clips" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <ProfileClips userId={user.id} clipCount={user._count.clips} />
+          </motion.div>
+        ) : (
+          <motion.div key="reposts" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <ProfileReposts userId={user.id} repostCount={user._count.reposts} />
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {listModal && (
+          <FollowListModal
+            username={params.username}
+            type={listModal}
+            onClose={() => setListModal(null)}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }
@@ -204,32 +254,74 @@ function ProfileClips({ userId, clipCount }: { userId: string; clipCount: number
 
   if (clipCount === 0 || (!isLoading && !data?.clips?.length)) {
     return (
-      <div className="border-t border-border pt-6">
-        <motion.div
-          className="flex flex-col items-center justify-center py-16 text-center"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.2 }}
-        >
-          <div className="w-14 h-14 rounded-2xl bg-surface border border-border flex items-center justify-center mb-3">
-            <HugeiconsIcon icon={MusicNote02Icon} size={24} className="text-muted" />
-          </div>
-          <p className="text-sm text-muted">No clips yet</p>
-        </motion.div>
-      </div>
+      <motion.div
+        className="flex flex-col items-center justify-center py-16 text-center"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.2 }}
+      >
+        <div className="w-14 h-14 rounded-2xl bg-surface border border-border flex items-center justify-center mb-3">
+          <HugeiconsIcon icon={MusicNote02Icon} size={24} className="text-muted" />
+        </div>
+        <p className="text-sm text-muted">No clips yet</p>
+      </motion.div>
     );
   }
 
   if (isLoading) {
     return (
-      <div className="border-t border-border pt-6 flex justify-center py-12">
+      <div className="flex justify-center py-12">
         <div className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="border-t border-border pt-6 space-y-4">
+    <div className="space-y-4">
+      {data!.clips.map((clip) => (
+        <ClipCard key={clip.id} clip={clip} />
+      ))}
+    </div>
+  );
+}
+
+function ProfileReposts({ userId, repostCount }: { userId: string; repostCount: number }) {
+  const { data, isLoading } = useQuery<{ clips: ClipData[] }>({
+    queryKey: ["reposts", userId],
+    queryFn: async () => {
+      const res = await fetch(`/api/clips?userId=${userId}&type=reposts`);
+      if (!res.ok) throw new Error("Failed to load reposts");
+      return res.json();
+    },
+    enabled: repostCount > 0,
+  });
+
+  if (repostCount === 0 || (!isLoading && !data?.clips?.length)) {
+    return (
+      <motion.div
+        className="flex flex-col items-center justify-center py-16 text-center"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ delay: 0.2 }}
+      >
+        <div className="w-14 h-14 rounded-2xl bg-surface border border-border flex items-center justify-center mb-3">
+          <HugeiconsIcon icon={RepeatIcon} size={24} className="text-muted" />
+        </div>
+        <p className="text-sm text-muted">No reposts yet</p>
+      </motion.div>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="flex justify-center py-12">
+        <div className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-4">
       {data!.clips.map((clip) => (
         <ClipCard key={clip.id} clip={clip} />
       ))}

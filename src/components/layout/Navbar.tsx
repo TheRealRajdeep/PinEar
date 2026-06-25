@@ -16,7 +16,7 @@ export function Navbar() {
         </Link>
 
         <Link
-          href="/explore"
+          href="/search"
           className="p-2 rounded-xl hover:bg-surface-hover transition-colors"
         >
           <HugeiconsIcon icon={SearchIcon} size={20} className="text-muted" />

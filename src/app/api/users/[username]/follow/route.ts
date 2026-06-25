@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { cacheInvalidate } from "@/lib/redis";
 
 export async function POST(
   _req: NextRequest,
@@ -37,7 +38,12 @@ export async function POST(
   });
 
   if (existing) {
-    await prisma.follow.delete({ where: { id: existing.id } });
+    await Promise.all([
+      prisma.follow.delete({ where: { id: existing.id } }),
+      prisma.closeFriend.deleteMany({
+        where: { ownerId: session.user.id, friendId: target.id },
+      }),
+    ]);
     return NextResponse.json({ following: false });
   }
 
@@ -47,6 +53,16 @@ export async function POST(
       followingId: target.id,
     },
   });
+
+  prisma.notification.create({
+    data: {
+      recipientId: target.id,
+      actorId: session.user.id,
+      type: "FOLLOW",
+    },
+  }).then(() => {
+    cacheInvalidate(`notif:unread:${target.id}`).catch(() => {});
+  }).catch(() => {});
 
   return NextResponse.json({ following: true });
 }

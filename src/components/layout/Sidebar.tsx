@@ -8,11 +8,13 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { MusicNote01Icon } from "@hugeicons/core-free-icons";
 import { NAV_ITEMS } from "@/lib/constants";
 import { useHaptics } from "@/hooks/useHaptics";
+import { useUnreadCount } from "@/hooks/useUnreadCount";
 
 export function Sidebar() {
   const pathname = usePathname();
   const { data: session } = useSession();
   const { tap } = useHaptics();
+  const unreadCount = useUnreadCount();
 
   return (
     <aside className="hidden lg:flex flex-col w-64 h-screen sticky top-0 border-r border-border bg-surface/50 backdrop-blur-xl">
@@ -59,6 +61,11 @@ export function Sidebar() {
                 <span className="text-sm font-medium relative z-10">
                   {item.label}
                 </span>
+                {item.label === "Notifications" && unreadCount > 0 && (
+                  <span className="relative z-10 ml-auto min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-white text-[10px] font-bold flex items-center justify-center">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
               </motion.div>
             </Link>
           );

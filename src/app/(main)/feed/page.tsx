@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
@@ -9,9 +9,11 @@ import { MusicNote02Icon, Loading03Icon } from "@hugeicons/core-free-icons";
 import { ClipCard, type ClipData } from "@/components/clip/ClipCard";
 
 type FeedPage = { clips: ClipData[]; nextCursor: string | null };
+type FeedTab = "discover" | "following";
 
 export default function FeedPage() {
   const { data: session } = useSession();
+  const [tab, setTab] = useState<FeedTab>("discover");
 
   const {
     data,
@@ -20,10 +22,13 @@ export default function FeedPage() {
     hasNextPage,
     isFetchingNextPage,
   } = useInfiniteQuery<FeedPage>({
-    queryKey: ["feed"],
+    queryKey: ["feed", tab],
     queryFn: async ({ pageParam }) => {
-      const url = pageParam ? `/api/clips?cursor=${pageParam}` : "/api/clips";
-      const res = await fetch(url);
+      const params = new URLSearchParams();
+      if (pageParam) params.set("cursor", pageParam as string);
+      if (tab === "following") params.set("filter", "following");
+      const qs = params.toString();
+      const res = await fetch(`/api/clips${qs ? `?${qs}` : ""}`);
       if (!res.ok) throw new Error("Failed to load feed");
       return res.json();
     },
@@ -59,6 +64,29 @@ export default function FeedPage() {
         animate={{ opacity: 1, y: 0 }}
       >
         <h1 className="text-xl font-bold">Feed</h1>
+
+        {session?.user && (
+          <div className="relative flex bg-surface border border-border rounded-full p-0.5">
+            {(["discover", "following"] as const).map((t) => (
+              <button
+                key={t}
+                onClick={() => setTab(t)}
+                className={`relative z-10 px-3.5 py-1 text-xs font-medium rounded-full transition-colors cursor-pointer ${
+                  tab === t ? "text-white" : "text-muted hover:text-foreground"
+                }`}
+              >
+                {tab === t && (
+                  <motion.div
+                    layoutId="feed-tab-pill"
+                    className="absolute inset-0 bg-accent rounded-full"
+                    transition={{ type: "spring", damping: 25, stiffness: 300 }}
+                  />
+                )}
+                <span className="relative capitalize">{t}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </motion.div>
 
       {isLoading && (
@@ -105,12 +133,29 @@ export default function FeedPage() {
             <div className="w-16 h-16 rounded-2xl bg-accent/10 border border-accent/20 flex items-center justify-center mb-4">
               <HugeiconsIcon icon={MusicNote02Icon} size={32} className="text-accent" />
             </div>
-            <h2 className="text-lg font-semibold mb-1">Your feed is empty</h2>
-            <p className="text-muted text-sm max-w-xs">
-              {session?.user
-                ? "Create your first clip to get started."
-                : "Sign in to see clips from people you follow."}
-            </p>
+            {tab === "following" ? (
+              <>
+                <h2 className="text-lg font-semibold mb-1">Nothing here yet</h2>
+                <p className="text-muted text-sm max-w-xs mb-4">
+                  Follow people to see their clips here.
+                </p>
+                <button
+                  onClick={() => setTab("discover")}
+                  className="px-4 py-2 bg-accent text-white text-sm font-medium rounded-full hover:bg-accent-hover transition-colors active:scale-[0.97] cursor-pointer"
+                >
+                  Discover people
+                </button>
+              </>
+            ) : (
+              <>
+                <h2 className="text-lg font-semibold mb-1">Your feed is empty</h2>
+                <p className="text-muted text-sm max-w-xs">
+                  {session?.user
+                    ? "Create your first clip to get started."
+                    : "Sign in to see clips from people you follow."}
+                </p>
+              </>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
