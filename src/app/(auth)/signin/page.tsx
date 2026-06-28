@@ -1,6 +1,8 @@
 "use client";
 
-import { signIn } from "next-auth/react";
+import { signIn, useSession } from "next-auth/react";
+import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { motion } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { MusicNote01Icon } from "@hugeicons/core-free-icons";
@@ -8,6 +10,19 @@ import { useHaptics } from "@/hooks/useHaptics";
 
 export default function SignInPage() {
   const { tap } = useHaptics();
+  const { data: session, status } = useSession();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (status === "authenticated") {
+      router.replace("/feed");
+    }
+  }, [status, router]);
+
+  if (status === "loading" || status === "authenticated") {
+    return <div className="min-h-screen" />;
+  }
+
   return (
     <div className="min-h-screen flex items-center justify-center relative overflow-hidden">
       <div className="absolute inset-0 bg-gradient-to-br from-purple-900/20 via-black to-pink-900/20" />

@@ -69,12 +69,17 @@ export function WaveformPlayer({
     if (activePlayer && activePlayer !== fullStopRef.current) activePlayer();
     halt();
 
-    if (!audioRef.current) {
+    const existing = audioRef.current;
+    if (!existing || existing.src !== url) {
+      existing?.pause();
+      existing?.removeAttribute("src");
+      existing?.load();
       audioRef.current = new Audio(url);
       audioRef.current.preload = "auto";
     }
 
     const audio = audioRef.current;
+    if (!audio) return;
 
     const ac = new AbortController();
     pendingPlayRef.current = ac;

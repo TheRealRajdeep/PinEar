@@ -137,16 +137,25 @@ export default function SearchPage() {
           </motion.div>
         )}
 
-        {/* Loading */}
+        {/* Loading skeletons */}
         {debouncedQuery && isLoading && (
           <motion.div
             key="loading"
-            className="flex flex-col items-center py-20"
+            className="space-y-1"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
           >
-            <HugeiconsIcon icon={Loading03Icon} size={24} className="text-accent animate-spin" />
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div key={i} className="flex items-center gap-3 px-3 py-3" style={{ opacity: 1 - i * 0.15 }}>
+                <div className="w-11 h-11 rounded-full bg-surface-hover animate-pulse shrink-0" />
+                <div className="flex-1 space-y-2">
+                  <div className="w-28 h-3 bg-surface-hover rounded-full animate-pulse" />
+                  <div className="w-20 h-2.5 bg-surface-hover rounded-full animate-pulse" />
+                </div>
+                <div className="w-16 h-7 bg-surface-hover rounded-full animate-pulse" />
+              </div>
+            ))}
           </motion.div>
         )}
 

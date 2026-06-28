@@ -43,8 +43,13 @@ export async function POST(
     }).then(() => {
       cacheInvalidate(`notif:unread:${clip.userId}`).catch(() => {});
     }).catch(() => {});
-  } catch {
-    // Already reposted
+  } catch (e: unknown) {
+    const code = (e as { code?: string })?.code;
+    if (code === "P2002") {
+      // Already reposted — ignore duplicate
+    } else {
+      return NextResponse.json({ error: "Failed to repost" }, { status: 500 });
+    }
   }
 
   counterIncr(`stats:reposts:${clipId}`).catch(() => {});

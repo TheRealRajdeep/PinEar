@@ -34,12 +34,17 @@ export const createClipSchema = z.object({
         sourceUrl: z.string().optional().nullable(),
         durationMs: z.number().int().positive(),
         startMs: z.number().int().min(0),
-        endMs: z.number().int().positive(),
+        endMs: z.number().int().min(1),
         displayOrder: z.number().int().min(0).default(0),
         waveformBars: z.array(z.number()).optional(),
       })
     )
-    .min(1, "At least one track is required"),
+    .min(1, "At least one track is required")
+    .max(5, "Maximum 5 tracks per clip")
+    .refine(
+      (tracks) => tracks.every((t) => t.endMs > t.startMs),
+      { message: "endMs must be greater than startMs" }
+    ),
 });
 
 export const commentSchema = z.object({

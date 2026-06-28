@@ -110,9 +110,10 @@ export function ClipCard({ clip }: { clip: ClipData }) {
     if (!wasLiked) success();
 
     try {
-      await fetch(`/api/clips/${clip.id}/like`, {
+      const res = await fetch(`/api/clips/${clip.id}/like`, {
         method: wasLiked ? "DELETE" : "POST",
       });
+      if (!res.ok) throw new Error();
     } catch {
       setLiked(wasLiked);
       setLikeCount((c) => c + (wasLiked ? 1 : -1));
@@ -128,9 +129,10 @@ export function ClipCard({ clip }: { clip: ClipData }) {
     if (!wasReposted) success();
 
     try {
-      await fetch(`/api/clips/${clip.id}/repost`, {
+      const res = await fetch(`/api/clips/${clip.id}/repost`, {
         method: wasReposted ? "DELETE" : "POST",
       });
+      if (!res.ok) throw new Error();
     } catch {
       setReposted(wasReposted);
       setRepostCount((c) => c + (wasReposted ? 1 : -1));
@@ -168,6 +170,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
             <img
               src={clip.user.avatarUrl}
               alt=""
+              loading="lazy"
               className="w-full h-full object-cover"
             />
           ) : (
@@ -302,7 +305,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
       <div className="flex items-center gap-1 px-4 pb-3">
         <button
           onClick={handleLike}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group"
         >
           <HugeiconsIcon
             icon={FavouriteIcon}
@@ -322,7 +325,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
             tap();
             setShowComments(true);
           }}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group"
         >
           <HugeiconsIcon
             icon={Comment01Icon}
@@ -337,7 +340,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
         <button
           onClick={handleRepost}
           disabled={isOwnClip}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group disabled:opacity-30 disabled:cursor-not-allowed"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-lg hover:bg-surface-hover transition-colors cursor-pointer group disabled:opacity-30 disabled:cursor-not-allowed"
         >
           <HugeiconsIcon
             icon={RepeatIcon}

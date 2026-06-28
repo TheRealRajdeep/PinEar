@@ -74,6 +74,8 @@ model User {
   notificationsReceived Notification[] @relation("NotificationRecipient")
   notificationsSent     Notification[] @relation("NotificationActor")
 
+  commentMentions CommentMention[]
+
   @@index([username])
 }
 
@@ -184,9 +186,10 @@ model Comment {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  clip     Clip             @relation(fields: [clipId], references: [id], onDelete: Cascade)
-  mentions CommentMention[]
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  clip          Clip             @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  mentions      CommentMention[]
+  notifications Notification[]
 
   @@index([clipId, createdAt])
 }
@@ -196,7 +199,8 @@ model CommentMention {
   commentId       String
   mentionedUserId String
 
-  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  comment       Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  mentionedUser User    @relation(fields: [mentionedUserId], references: [id], onDelete: Cascade)
 
   @@index([mentionedUserId])
 }
@@ -224,9 +228,10 @@ model Notification {
   isRead      Boolean          @default(false)
   createdAt   DateTime         @default(now())
 
-  recipient User  @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
-  actor     User  @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
-  clip      Clip? @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  recipient User     @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     User     @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  clip      Clip?    @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  comment   Comment? @relation(fields: [commentId], references: [id], onDelete: SetNull)
 
   @@index([recipientId, isRead, createdAt])
   @@index([recipientId, createdAt])

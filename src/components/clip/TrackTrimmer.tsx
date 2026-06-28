@@ -56,6 +56,7 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
   const isDragging = useRef(false);
   const dragStartX = useRef(0);
   const dragStartPercent = useRef(0);
+  const wasPlayingBeforeDrag = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const animFrameRef = useRef<number>(0);
   const confirmedRef = useRef(false);
@@ -112,7 +113,7 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
 
     audio.muted = isMuted;
     audio.currentTime = clipStartSecRef.current;
-    audio.play().catch(() => {});
+    audio.play().catch(() => { });
     setIsPlaying(true);
     setPlayProgress(0);
 
@@ -123,7 +124,7 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
 
       if (elapsed >= clipDurationMsRef.current || audioRef.current.ended) {
         audioRef.current.currentTime = clipStartSecRef.current;
-        audioRef.current.play().catch(() => {});
+        audioRef.current.play().catch(() => { });
         setPlayProgress(0);
       } else {
         setPlayProgress(elapsed / clipDurationMsRef.current);
@@ -159,8 +160,9 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
     }
   }, [bothReady, startAudio, isPlaying]);
 
-  // Seek audio when selection moves (during drag or click)
+  // Seek audio when selection moves — skip during drag (audio is paused)
   useEffect(() => {
+    if (isDragging.current) return;
     if (isPlaying && audioRef.current) {
       audioRef.current.currentTime = startMs / 1000;
       setPlayProgress(0);
@@ -195,12 +197,14 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
     (e: React.PointerEvent) => {
       if (!waveformRef.current) return;
       isDragging.current = true;
+      wasPlayingBeforeDrag.current = isPlaying;
       dragStartX.current = e.clientX;
       dragStartPercent.current = startPercent;
       (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      if (isPlaying) stopAudio();
       tap();
     },
-    [startPercent, tap]
+    [startPercent, tap, isPlaying, stopAudio]
   );
 
   const handlePointerMove = useCallback(
@@ -220,7 +224,11 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
 
   const handlePointerUp = useCallback(() => {
     isDragging.current = false;
-  }, []);
+    if (wasPlayingBeforeDrag.current) {
+      wasPlayingBeforeDrag.current = false;
+      startAudio();
+    }
+  }, [startAudio]);
 
   const handleWaveformClick = useCallback(
     (e: React.MouseEvent) => {
@@ -314,11 +322,10 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
               tap();
               setClipDuration(d);
             }}
-            className={`relative w-12 h-12 rounded-full font-bold text-sm transition-all cursor-pointer ${
-              clipDuration === d
-                ? "text-white"
-                : "text-muted bg-surface border border-border hover:border-accent/30"
-            }`}
+            className={`relative w-12 h-12 rounded-full font-bold text-sm transition-all cursor-pointer ${clipDuration === d
+              ? "text-white"
+              : "text-muted bg-surface border border-border hover:border-accent/30"
+              }`}
           >
             {clipDuration === d && (
               <motion.div
@@ -342,7 +349,7 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
       >
         <div
           ref={waveformRef}
-          className="relative h-24 rounded-2xl bg-surface border border-border overflow-hidden cursor-pointer"
+          className="relative h-24 rounded-2xl bg-surface border border-border cursor-pointer"
           onClick={handleWaveformClick}
         >
           {/* Gentle breathing wave — visible while loading */}
@@ -377,16 +384,17 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
           </svg>
 
           {/* Waveform bars */}
-          <div className="absolute inset-0 flex items-center justify-between px-1 gap-[1px]">
+          <div className="absolute inset-0 flex items-center justify-between gap-[1px]">
             {bars.map((height, i) => {
-              const barPercent = i / BAR_COUNT;
+              const barLeft = i / BAR_COUNT;
+              const barRight = (i + 1) / BAR_COUNT;
+              const selEnd = startPercent + selectionWidth;
               const isInSelection =
-                barPercent >= startPercent &&
-                barPercent <= startPercent + selectionWidth;
+                barLeft >= startPercent && barRight <= selEnd;
               const isPlayed =
                 isPlaying &&
                 isInSelection &&
-                barPercent <= startPercent + selectionWidth * playProgress;
+                barLeft <= startPercent + selectionWidth * playProgress;
 
               return (
                 <div
@@ -427,12 +435,11 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
             ].map((pos, i) => (
               <div key={i} className={`absolute w-4 h-4 border-accent ${pos}`}>
                 <div
-                  className={`absolute w-2 h-2 border-white/80 ${
-                    i === 0 ? "top-[3px] left-[3px] border-t border-l rounded-tl-sm" :
+                  className={`absolute w-2 h-2 border-white/80 ${i === 0 ? "top-[3px] left-[3px] border-t border-l rounded-tl-sm" :
                     i === 1 ? "top-[3px] right-[3px] border-t border-r rounded-tr-sm" :
-                    i === 2 ? "bottom-[3px] left-[3px] border-b border-l rounded-bl-sm" :
-                              "bottom-[3px] right-[3px] border-b border-r rounded-br-sm"
-                  }`}
+                      i === 2 ? "bottom-[3px] left-[3px] border-b border-l rounded-bl-sm" :
+                        "bottom-[3px] right-[3px] border-b border-r rounded-br-sm"
+                    }`}
                 />
               </div>
             ))}

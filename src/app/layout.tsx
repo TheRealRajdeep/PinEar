@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { SessionProvider } from "@/components/providers/SessionProvider";
 import { QueryProvider } from "@/components/providers/QueryProvider";
@@ -22,8 +22,28 @@ const halvar = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "MusicClips",
-  description: "Share song clips from Spotify, SoundCloud, and YouTube Music",
+  title: {
+    default: "MusicClips",
+    template: "%s · MusicClips",
+  },
+  description: "Share your favorite song moments with friends. Clip, trim, and share tracks from SoundCloud and YouTube Music.",
+  openGraph: {
+    title: "MusicClips",
+    description: "Share your favorite song moments with friends.",
+    siteName: "MusicClips",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: "MusicClips",
+    description: "Share your favorite song moments with friends.",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({

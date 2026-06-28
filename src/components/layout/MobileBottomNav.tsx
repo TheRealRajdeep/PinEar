@@ -20,11 +20,16 @@ export function MobileBottomNav() {
       <div className="flex items-center justify-around px-2 py-2 pb-[env(safe-area-inset-bottom,8px)]">
         {NAV_ITEMS.map((item) => {
           const href =
-            item.label === "Profile" && session?.user?.username
-              ? `/profile/${session.user.username}`
+            item.label === "Profile"
+              ? session?.user?.username
+                ? `/profile/${session.user.username}`
+                : "/feed"
               : item.href;
-          const isActive =
-            pathname === href || pathname.startsWith(href + "/");
+          const isActive = item.label === "Profile"
+            ? session?.user?.username
+              ? pathname === `/profile/${session.user.username}`
+              : false
+            : pathname === href || pathname.startsWith(href + "/");
 
           return (
             <Link key={item.label} href={href} className="relative" onClick={tap}>

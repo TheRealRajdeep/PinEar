@@ -32,14 +32,23 @@ async function getClientId(): Promise<string> {
 
 let cachedClientId: string | null = null;
 let clientIdExpiresAt = 0;
+let inflightRefresh: Promise<string> | null = null;
 
 async function getOrRefreshClientId(): Promise<string> {
   if (cachedClientId && Date.now() < clientIdExpiresAt) {
     return cachedClientId;
   }
-  cachedClientId = await getClientId();
-  clientIdExpiresAt = Date.now() + 60 * 60 * 1000; // 1 hour
-  return cachedClientId;
+  if (inflightRefresh) return inflightRefresh;
+  inflightRefresh = getClientId().then((id) => {
+    cachedClientId = id;
+    clientIdExpiresAt = Date.now() + 60 * 60 * 1000;
+    inflightRefresh = null;
+    return id;
+  }).catch((e) => {
+    inflightRefresh = null;
+    throw e;
+  });
+  return inflightRefresh;
 }
 
 interface SCTrack {

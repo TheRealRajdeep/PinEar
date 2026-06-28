@@ -13,6 +13,7 @@ import {
   UserAdd01Icon,
   AtIcon,
   Loading03Icon,
+  AlertCircleIcon,
 } from "@hugeicons/core-free-icons";
 import Link from "next/link";
 import { timeAgo } from "@/lib/format";
@@ -64,6 +65,8 @@ export default function NotificationsPage() {
   const {
     data,
     isLoading,
+    isError,
+    refetch,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -126,8 +129,32 @@ export default function NotificationsPage() {
       </motion.h1>
 
       {isLoading && (
-        <div className="flex flex-col items-center py-20">
-          <HugeiconsIcon icon={Loading03Icon} size={24} className="text-accent animate-spin" />
+        <div className="space-y-1">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <div key={i} className="flex items-start gap-3 px-4 py-3" style={{ opacity: 1 - i * 0.12 }}>
+              <div className="w-10 h-10 rounded-full bg-surface-hover animate-pulse shrink-0" />
+              <div className="flex-1 space-y-2 pt-1">
+                <div className="w-48 h-3 bg-surface-hover rounded-full animate-pulse" />
+                <div className="w-24 h-2.5 bg-surface-hover rounded-full animate-pulse" />
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {isError && (
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center mb-4">
+            <HugeiconsIcon icon={AlertCircleIcon} size={32} className="text-red-500" />
+          </div>
+          <h2 className="text-lg font-semibold mb-1">Something went wrong</h2>
+          <p className="text-muted text-sm max-w-xs mb-4">Couldn&apos;t load notifications.</p>
+          <button
+            onClick={() => refetch()}
+            className="px-4 py-2 bg-accent text-white text-sm font-medium rounded-full hover:bg-accent-hover transition-colors active:scale-[0.97] cursor-pointer"
+          >
+            Try again
+          </button>
         </div>
       )}
 
@@ -224,13 +251,13 @@ function NotificationItem({ notif, index }: { notif: Notification; index: number
               {track.title} · {track.artist}
             </p>
           )}
-          <p className="text-[11px] text-muted/70 mt-1">{timeAgo(notif.createdAt)}</p>
+          <div className="flex items-center gap-1.5 mt-1">
+            <p className="text-[11px] text-muted/70">{timeAgo(notif.createdAt)}</p>
+            {!notif.isRead && (
+              <div className="w-1.5 h-1.5 rounded-full bg-accent shrink-0" />
+            )}
+          </div>
         </div>
-
-        {/* Unread dot */}
-        {!notif.isRead && (
-          <div className="w-2 h-2 rounded-full bg-accent shrink-0 mt-2" />
-        )}
 
         {/* Album art preview */}
         {track?.albumArtUrl && (

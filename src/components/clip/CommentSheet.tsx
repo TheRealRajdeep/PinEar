@@ -330,7 +330,7 @@ export function CommentSheet({
                         tap();
                         deleteComment.mutate(comment.id);
                       }}
-                      className="p-1 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-danger/10 transition-all cursor-pointer shrink-0 mt-1"
+                      className="p-1.5 rounded-lg opacity-40 hover:opacity-100 hover:bg-danger/10 transition-all cursor-pointer shrink-0 mt-1"
                     >
                       <HugeiconsIcon icon={Delete01Icon} size={14} className="text-danger" />
                     </button>

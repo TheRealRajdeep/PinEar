@@ -5,7 +5,7 @@ import { useSession } from "next-auth/react";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { MusicNote02Icon, Loading03Icon } from "@hugeicons/core-free-icons";
+import { MusicNote02Icon, Loading03Icon, AlertCircleIcon } from "@hugeicons/core-free-icons";
 import { ClipCard, type ClipData } from "@/components/clip/ClipCard";
 
 type FeedPage = { clips: ClipData[]; nextCursor: string | null };
@@ -18,6 +18,8 @@ export default function FeedPage() {
   const {
     data,
     isLoading,
+    isError,
+    refetch,
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
@@ -89,9 +91,21 @@ export default function FeedPage() {
         )}
       </motion.div>
 
-      {isLoading && (
-        <div className="flex flex-col items-center py-20">
-          <HugeiconsIcon icon={Loading03Icon} size={24} className="text-accent animate-spin" />
+      {isLoading && <FeedSkeleton />}
+
+      {isError && (
+        <div className="flex flex-col items-center justify-center py-20 text-center">
+          <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center mb-4">
+            <HugeiconsIcon icon={AlertCircleIcon} size={32} className="text-red-500" />
+          </div>
+          <h2 className="text-lg font-semibold mb-1">Something went wrong</h2>
+          <p className="text-muted text-sm max-w-xs mb-4">Couldn&apos;t load the feed. Check your connection and try again.</p>
+          <button
+            onClick={() => refetch()}
+            className="px-4 py-2 bg-accent text-white text-sm font-medium rounded-full hover:bg-accent-hover transition-colors active:scale-[0.97] cursor-pointer"
+          >
+            Try again
+          </button>
         </div>
       )}
 
@@ -159,6 +173,46 @@ export default function FeedPage() {
           </motion.div>
         )}
       </AnimatePresence>
+    </div>
+  );
+}
+
+function FeedSkeleton() {
+  return (
+    <div className="space-y-4">
+      {Array.from({ length: 3 }).map((_, i) => (
+        <div
+          key={i}
+          className="border border-border rounded-2xl bg-surface overflow-hidden"
+          style={{ opacity: 1 - i * 0.2 }}
+        >
+          <div className="flex items-center gap-3 px-4 pt-4 pb-3">
+            <div className="w-9 h-9 rounded-full bg-surface-hover animate-pulse" />
+            <div className="flex-1 space-y-2">
+              <div className="w-24 h-3 bg-surface-hover rounded-full animate-pulse" />
+              <div className="w-16 h-2.5 bg-surface-hover rounded-full animate-pulse" />
+            </div>
+          </div>
+          <div className="px-4 pb-3 space-y-1.5">
+            <div className="w-3/4 h-3 bg-surface-hover rounded-full animate-pulse" />
+          </div>
+          <div className="mx-4 mb-3 rounded-xl bg-background border border-border p-3">
+            <div className="flex items-center gap-3">
+              <div className="w-14 h-14 rounded-lg bg-surface-hover animate-pulse shrink-0" />
+              <div className="flex-1 space-y-2">
+                <div className="w-32 h-3 bg-surface-hover rounded-full animate-pulse" />
+                <div className="w-20 h-2.5 bg-surface-hover rounded-full animate-pulse" />
+              </div>
+            </div>
+            <div className="mt-3 h-8 bg-surface-hover rounded-lg animate-pulse" />
+          </div>
+          <div className="flex items-center gap-4 px-4 pb-3">
+            <div className="w-10 h-5 bg-surface-hover rounded-full animate-pulse" />
+            <div className="w-10 h-5 bg-surface-hover rounded-full animate-pulse" />
+            <div className="w-10 h-5 bg-surface-hover rounded-full animate-pulse" />
+          </div>
+        </div>
+      ))}
     </div>
   );
 }

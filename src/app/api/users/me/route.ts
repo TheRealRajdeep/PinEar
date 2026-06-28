@@ -69,18 +69,29 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  const updated = await prisma.user.update({
-    where: { id: session.user.id },
-    data,
-    select: {
-      id: true,
-      username: true,
-      displayName: true,
-      avatarUrl: true,
-      bio: true,
-      isPrivate: true,
-    },
-  });
+  try {
+    const updated = await prisma.user.update({
+      where: { id: session.user.id },
+      data,
+      select: {
+        id: true,
+        username: true,
+        displayName: true,
+        avatarUrl: true,
+        bio: true,
+        isPrivate: true,
+      },
+    });
 
-  return NextResponse.json(updated);
+    return NextResponse.json(updated);
+  } catch (e: unknown) {
+    const code = (e as { code?: string })?.code;
+    if (code === "P2002") {
+      return NextResponse.json(
+        { error: "Username is already taken" },
+        { status: 409 }
+      );
+    }
+    throw e;
+  }
 }

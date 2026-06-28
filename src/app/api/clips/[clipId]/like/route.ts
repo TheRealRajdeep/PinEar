@@ -36,8 +36,13 @@ export async function POST(
         cacheInvalidate(`notif:unread:${clip.userId}`).catch(() => {});
       }).catch(() => {});
     }
-  } catch {
-    // Already liked — ignore duplicate
+  } catch (e: unknown) {
+    const code = (e as { code?: string })?.code;
+    if (code === "P2002") {
+      // Already liked — ignore duplicate
+    } else {
+      return NextResponse.json({ error: "Failed to like" }, { status: 500 });
+    }
   }
 
   counterIncr(`stats:likes:${clipId}`).catch(() => {});

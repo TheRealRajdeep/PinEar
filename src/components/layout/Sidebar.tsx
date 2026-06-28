@@ -30,11 +30,16 @@ export function Sidebar() {
       <nav className="flex-1 px-3">
         {NAV_ITEMS.map((item) => {
           const href =
-            item.label === "Profile" && session?.user?.username
-              ? `/profile/${session.user.username}`
+            item.label === "Profile"
+              ? session?.user?.username
+                ? `/profile/${session.user.username}`
+                : "/feed"
               : item.href;
-          const isActive =
-            pathname === href || pathname.startsWith(href + "/");
+          const isActive = item.label === "Profile"
+            ? session?.user?.username
+              ? pathname === `/profile/${session.user.username}`
+              : false
+            : pathname === href || pathname.startsWith(href + "/");
 
           return (
             <Link key={item.label} href={href} onClick={tap}>

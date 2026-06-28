@@ -10,6 +10,7 @@ import {
   Settings01Icon,
   Calendar03Icon,
   RepeatIcon,
+  AlertCircleIcon,
 } from "@hugeicons/core-free-icons";
 import Link from "next/link";
 import { ClipCard } from "@/components/clip/ClipCard";
@@ -43,7 +44,7 @@ export default function ProfilePage() {
   const [listModal, setListModal] = useState<"followers" | "following" | null>(null);
   const [profileTab, setProfileTab] = useState<ProfileTab>("clips");
 
-  const { data: user, isLoading } = useQuery<UserProfile>({
+  const { data: user, isLoading, isError, refetch } = useQuery<UserProfile>({
     queryKey: ["user", params.username],
     queryFn: async () => {
       const res = await fetch(`/api/users/${params.username}`);
@@ -87,8 +88,44 @@ export default function ProfilePage() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-20">
-        <div className="w-6 h-6 border-2 border-accent border-t-transparent rounded-full animate-spin" />
+      <div>
+        <div className="flex items-start gap-4 mb-4">
+          <div className="w-20 h-20 rounded-full bg-surface-hover animate-pulse shrink-0" />
+          <div className="flex-1 space-y-3 pt-2">
+            <div className="w-36 h-5 bg-surface-hover rounded-full animate-pulse" />
+            <div className="w-24 h-3 bg-surface-hover rounded-full animate-pulse" />
+          </div>
+        </div>
+        <div className="w-48 h-3 bg-surface-hover rounded-full animate-pulse mb-4" />
+        <div className="flex gap-4 mb-6">
+          <div className="w-16 h-4 bg-surface-hover rounded-full animate-pulse" />
+          <div className="w-20 h-4 bg-surface-hover rounded-full animate-pulse" />
+          <div className="w-20 h-4 bg-surface-hover rounded-full animate-pulse" />
+        </div>
+        <div className="w-28 h-3 bg-surface-hover rounded-full animate-pulse mb-8" />
+        <div className="space-y-4 pt-6">
+          {Array.from({ length: 2 }).map((_, i) => (
+            <div key={i} className="h-48 bg-surface-hover rounded-2xl animate-pulse" style={{ opacity: 1 - i * 0.3 }} />
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-center">
+        <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center mb-4">
+          <HugeiconsIcon icon={AlertCircleIcon} size={32} className="text-red-500" />
+        </div>
+        <h2 className="text-lg font-semibold mb-1">Couldn&apos;t load profile</h2>
+        <p className="text-muted text-sm max-w-xs mb-4">Check your connection and try again.</p>
+        <button
+          onClick={() => refetch()}
+          className="px-4 py-2 bg-accent text-white text-sm font-medium rounded-full hover:bg-accent-hover transition-colors active:scale-[0.97] cursor-pointer"
+        >
+          Try again
+        </button>
       </div>
     );
   }
@@ -144,7 +181,7 @@ export default function ProfilePage() {
           <p className="text-sm text-foreground/80 mb-4">{user.bio}</p>
         )}
 
-        <div className="flex items-center gap-1 text-sm mb-4">
+        <div className="flex items-center flex-wrap gap-1 text-sm mb-4">
           <div className="px-2 py-1 rounded-lg">
             <span className="font-semibold">{user._count.clips}</span>
             <span className="text-muted ml-1">clips</span>
