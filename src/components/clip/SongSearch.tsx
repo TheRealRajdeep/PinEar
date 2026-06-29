@@ -81,7 +81,7 @@ export function SongSearch({ onSelect, existingTracks }: SongSearchProps) {
         initial={{ opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}
       >
-        {existingTracks.length > 0 ? "Add another version" : "Search for a song"}
+        {existingTracks.length > 0 ? "Add another song" : "Search for a song"}
       </motion.h1>
       <motion.p
         className="text-muted text-sm mb-5"
@@ -90,7 +90,7 @@ export function SongSearch({ onSelect, existingTracks }: SongSearchProps) {
         transition={{ delay: 0.05 }}
       >
         {existingTracks.length > 0
-          ? "Same song, different platform"
+          ? "Add more songs to your post"
           : "Find it on SoundCloud or YouTube Music"}
       </motion.p>
 

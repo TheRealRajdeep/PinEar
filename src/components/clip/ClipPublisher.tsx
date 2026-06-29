@@ -183,7 +183,7 @@ export function ClipPublisher({
             rounded-2xl text-sm text-muted hover:border-accent/30 hover:text-accent transition-all cursor-pointer"
         >
           <HugeiconsIcon icon={PlusSignCircleIcon} size={18} />
-          Add from another platform
+          Add another song
         </button>
       </motion.div>
 
