@@ -35,9 +35,10 @@ app.get("/extract", auth, async (req, res) => {
         "-f", "bestaudio[ext=m4a]/bestaudio",
         "-g",
         "--no-warnings",
+        "--extractor-args", "youtube:player_client=mediaconnect",
         `https://music.youtube.com/watch?v=${id}`,
       ],
-      { timeout: 15000 }
+      { timeout: 30000 }
     );
 
     const url = stdout.trim();
