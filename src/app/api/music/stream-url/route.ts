@@ -160,12 +160,19 @@ export async function GET(req: NextRequest) {
 
   // SoundCloud: cache the resolved stream URL in Redis
   const streamCacheKey = `stream:${platform}:${id}`;
-  const stream = await cacheGet<StreamInfo | null>(
-    streamCacheKey,
-    TTL.STREAM_URL,
-    () => getStreamUrl(platform, id)
-  );
+  let stream: StreamInfo | null;
+  try {
+    stream = await cacheGet<StreamInfo | null>(
+      streamCacheKey,
+      TTL.STREAM_URL,
+      () => getStreamUrl(platform, id)
+    );
+  } catch (err) {
+    console.error(`[stream-url] getStreamUrl threw for ${platform}:${id}:`, (err as Error).message);
+    return NextResponse.json({ error: "Stream resolution failed" }, { status: 502 });
+  }
   if (!stream) {
+    console.error(`[stream-url] no stream for ${platform}:${id}`);
     return NextResponse.json({ error: "No stream available" }, { status: 404 });
   }
 

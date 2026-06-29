@@ -2,13 +2,9 @@ import { MusicProvider } from "./provider";
 import { UnifiedSearchResult, StreamInfo } from "./types";
 
 const SC_API = "https://api-v2.soundcloud.com";
+const FALLBACK_CLIENT_ID = "89n1uhMENQOJPcBqZii6idmfiCzReibQ";
 
-async function getClientId(): Promise<string> {
-  if (process.env.SOUNDCLOUD_CLIENT_ID) {
-    return process.env.SOUNDCLOUD_CLIENT_ID;
-  }
-
-  // Extract client_id from SoundCloud's public assets
+async function scrapeClientId(): Promise<string> {
   const pageRes = await fetch("https://soundcloud.com/", {
     headers: { "User-Agent": "Mozilla/5.0" },
   });
@@ -17,14 +13,11 @@ async function getClientId(): Promise<string> {
   const scriptUrls = html.match(/https:\/\/a-v2\.sndcdn\.com\/assets\/[^\s"]+\.js/g);
   if (!scriptUrls) throw new Error("SoundCloud: could not find script URLs");
 
-  // Check the last few scripts (client_id is usually in one of them)
   for (const url of scriptUrls.slice(-5)) {
     const scriptRes = await fetch(url);
     const js = await scriptRes.text();
     const match = js.match(/client_id:"([a-zA-Z0-9]+)"/);
-    if (match) {
-      return match[1];
-    }
+    if (match) return match[1];
   }
 
   throw new Error("SoundCloud: could not extract client_id");
@@ -39,7 +32,17 @@ async function getOrRefreshClientId(): Promise<string> {
     return cachedClientId;
   }
   if (inflightRefresh) return inflightRefresh;
-  inflightRefresh = getClientId().then((id) => {
+  inflightRefresh = (async () => {
+    if (process.env.SOUNDCLOUD_CLIENT_ID) {
+      return process.env.SOUNDCLOUD_CLIENT_ID;
+    }
+    try {
+      return await scrapeClientId();
+    } catch (err) {
+      console.warn("[sc] client_id scrape failed, using fallback:", (err as Error).message);
+      return FALLBACK_CLIENT_ID;
+    }
+  })().then((id) => {
     cachedClientId = id;
     clientIdExpiresAt = Date.now() + 60 * 60 * 1000;
     inflightRefresh = null;
@@ -96,34 +99,51 @@ export const soundcloudProvider: MusicProvider = {
   },
 
   async getStreamUrl(externalId): Promise<StreamInfo | null> {
-    const clientId = await getOrRefreshClientId();
+    try {
+      const clientId = await getOrRefreshClientId();
 
-    const res = await fetch(`${SC_API}/tracks/${externalId}?client_id=${clientId}`);
-    if (!res.ok) return null;
+      const res = await fetch(`${SC_API}/tracks/${externalId}?client_id=${clientId}`);
+      if (!res.ok) {
+        console.error(`[sc] track fetch failed: ${res.status} for ${externalId}`);
+        return null;
+      }
 
-    const track: SCTrack = await res.json();
-    const transcodings = track.media?.transcodings;
-    if (!transcodings?.length) return null;
+      const track: SCTrack = await res.json();
+      const transcodings = track.media?.transcodings;
+      if (!transcodings?.length) {
+        console.error(`[sc] no transcodings for ${externalId}`);
+        return null;
+      }
 
-    // Prefer progressive (direct file URL), fall back to HLS
-    const progressive = transcodings.find(
-      (t) => t.format.protocol === "progressive"
-    );
-    const hls = transcodings.find(
-      (t) => t.format.protocol === "hls" && t.format.mime_type.includes("mpeg")
-    );
-    const transcoding = progressive || hls;
-    if (!transcoding) return null;
+      // Prefer progressive (direct file URL), fall back to HLS
+      const progressive = transcodings.find(
+        (t) => t.format.protocol === "progressive"
+      );
+      const hls = transcodings.find(
+        (t) => t.format.protocol === "hls" && t.format.mime_type.includes("mpeg")
+      );
+      const transcoding = progressive || hls;
+      if (!transcoding) {
+        console.error(`[sc] no usable transcoding for ${externalId}:`, transcodings.map(t => t.format.protocol));
+        return null;
+      }
 
-    const streamRes = await fetch(`${transcoding.url}?client_id=${clientId}`);
-    if (!streamRes.ok) return null;
+      const streamRes = await fetch(`${transcoding.url}?client_id=${clientId}`);
+      if (!streamRes.ok) {
+        console.error(`[sc] stream resolve failed: ${streamRes.status} for ${externalId}`);
+        return null;
+      }
 
-    const streamData = await streamRes.json();
+      const streamData = await streamRes.json();
 
-    return {
-      url: streamData.url,
-      expiresAt: Date.now() + 4 * 60 * 60 * 1000,
-      isHls: !progressive && !!hls,
-    };
+      return {
+        url: streamData.url,
+        expiresAt: Date.now() + 4 * 60 * 60 * 1000,
+        isHls: !progressive && !!hls,
+      };
+    } catch (err) {
+      console.error(`[sc] getStreamUrl error for ${externalId}:`, (err as Error).message);
+      return null;
+    }
   },
 };
