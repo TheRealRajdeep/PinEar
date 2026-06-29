@@ -2,7 +2,9 @@
 
 PinEar is a social platform for sharing music moments. Find a song on SoundCloud or YouTube Music, trim a 15-60 second clip, and share it with your followers. Think of it as Instagram Stories, but for music.
 
-https://github.com/TheRealRajdeep/music-social-media/raw/master/public/signup-video.mp4
+<p align="center">
+  <img src="public/logo.png" alt="PinEar" width="120" />
+</p>
 
 ## What You Can Do
 
