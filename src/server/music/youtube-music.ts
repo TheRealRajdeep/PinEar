@@ -8,9 +8,6 @@ const YT_STREAM_SECRET = process.env.YT_STREAM_SECRET;
 let api: YTMusic | null = null;
 let initialized = false;
 
-// Cache extracted stream URLs to avoid calling the extraction service repeatedly
-const streamCache = new Map<string, { url: string; expiresAt: number }>();
-
 // Cache search results so offset-based pagination works without re-fetching
 const searchCache = new Map<string, { results: UnifiedSearchResult[]; expiresAt: number }>();
 
@@ -56,37 +53,16 @@ export const youtubeMusicProvider: MusicProvider = {
   },
 
   async getStreamUrl(externalId): Promise<StreamInfo | null> {
-    const cached = streamCache.get(externalId);
-    if (cached && cached.expiresAt > Date.now()) {
-      return cached;
-    }
-
     if (!YT_STREAM_URL) {
       console.warn("YT_STREAM_URL not configured");
       return null;
     }
 
-    try {
-      const headers: Record<string, string> = {};
-      if (YT_STREAM_SECRET) {
-        headers["Authorization"] = `Bearer ${YT_STREAM_SECRET}`;
-      }
-
-      const res = await fetch(
-        `${YT_STREAM_URL}/extract?id=${encodeURIComponent(externalId)}`,
-        { headers, signal: AbortSignal.timeout(20000) }
-      );
-
-      if (!res.ok) return null;
-
-      const data = await res.json() as { url: string; expiresAt: number };
-      if (!data.url) return null;
-
-      streamCache.set(externalId, data);
-      return data;
-    } catch (e) {
-      console.warn("yt-stream extraction failed:", (e as Error).message?.slice(0, 100));
-      return null;
-    }
+    // Return the Railway stream proxy URL — Railway handles both
+    // yt-dlp extraction and audio proxying from its own IP.
+    const secret = YT_STREAM_SECRET ? `&token=${encodeURIComponent(YT_STREAM_SECRET)}` : "";
+    return {
+      url: `${YT_STREAM_URL}/stream?id=${encodeURIComponent(externalId)}${secret}`,
+    };
   },
 };
