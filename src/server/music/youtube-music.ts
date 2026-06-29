@@ -1,15 +1,14 @@
 import YTMusic from "ytmusic-api";
-import { execFile } from "child_process";
-import { promisify } from "util";
 import { MusicProvider } from "./provider";
 import { UnifiedSearchResult, StreamInfo } from "./types";
 
-const execFileAsync = promisify(execFile);
+const YT_STREAM_URL = process.env.YT_STREAM_URL;
+const YT_STREAM_SECRET = process.env.YT_STREAM_SECRET;
 
 let api: YTMusic | null = null;
 let initialized = false;
 
-// Cache extracted stream URLs to avoid calling yt-dlp repeatedly
+// Cache extracted stream URLs to avoid calling the extraction service repeatedly
 const streamCache = new Map<string, { url: string; expiresAt: number }>();
 
 // Cache search results so offset-based pagination works without re-fetching
@@ -62,25 +61,31 @@ export const youtubeMusicProvider: MusicProvider = {
       return cached;
     }
 
+    if (!YT_STREAM_URL) {
+      console.warn("YT_STREAM_URL not configured");
+      return null;
+    }
+
     try {
-      const { stdout } = await execFileAsync("yt-dlp", [
-        "-f", "bestaudio[ext=m4a]/bestaudio",
-        "-g",
-        "--no-warnings",
-        `https://music.youtube.com/watch?v=${externalId}`,
-      ], { timeout: 15000 });
+      const headers: Record<string, string> = {};
+      if (YT_STREAM_SECRET) {
+        headers["Authorization"] = `Bearer ${YT_STREAM_SECRET}`;
+      }
 
-      const url = stdout.trim();
-      if (!url) return null;
+      const res = await fetch(
+        `${YT_STREAM_URL}/extract?id=${encodeURIComponent(externalId)}`,
+        { headers, signal: AbortSignal.timeout(20000) }
+      );
 
-      const result = {
-        url,
-        expiresAt: Date.now() + 4 * 60 * 60 * 1000,
-      };
-      streamCache.set(externalId, result);
-      return result;
+      if (!res.ok) return null;
+
+      const data = await res.json() as { url: string; expiresAt: number };
+      if (!data.url) return null;
+
+      streamCache.set(externalId, data);
+      return data;
     } catch (e) {
-      console.warn("yt-dlp extraction failed:", (e as Error).message?.slice(0, 100));
+      console.warn("yt-stream extraction failed:", (e as Error).message?.slice(0, 100));
       return null;
     }
   },
