@@ -4,7 +4,7 @@ import { useWebHaptics } from "web-haptics/react";
 import { useCallback } from "react";
 
 export function useHaptics() {
-  const { trigger } = useWebHaptics({ debug: process.env.NODE_ENV === "development" });
+  const { trigger } = useWebHaptics({ debug: true });
 
   const tap = useCallback(() => trigger("nudge"), [trigger]);
   const success = useCallback(() => trigger("success"), [trigger]);
