@@ -76,7 +76,9 @@ export async function cacheGet<T>(
   try {
     const cached = await rawGet(key);
     if (cached !== null) {
-      return JSON.parse(cached) as T;
+      const parsed = JSON.parse(cached) as T;
+      // Skip previously cached null/undefined values — treat as cache miss
+      if (parsed != null) return parsed;
     }
   } catch (err) {
     console.warn("[redis] cache read failed, falling through:", (err as Error).message);
@@ -85,10 +87,12 @@ export async function cacheGet<T>(
   // Cache miss — call the real source
   const fresh = await fetcher();
 
-  // Store in background — don't block the response
-  rawSet(key, JSON.stringify(fresh), ttlSeconds).catch((err) =>
-    console.warn("[redis] cache write failed:", (err as Error).message)
-  );
+  // Don't cache null/undefined — a failed lookup should be retried next time
+  if (fresh != null) {
+    rawSet(key, JSON.stringify(fresh), ttlSeconds).catch((err) =>
+      console.warn("[redis] cache write failed:", (err as Error).message)
+    );
+  }
 
   return fresh;
 }

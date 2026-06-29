@@ -49,6 +49,46 @@ async function fetchAndCache(cacheKey: string, streamUrl: string): Promise<Cache
   return entry;
 }
 
+async function fetchHlsAndCache(cacheKey: string, m3u8Url: string): Promise<CachedAudio> {
+  const playlistRes = await fetch(m3u8Url);
+  if (!playlistRes.ok) throw new Error("HLS playlist fetch failed");
+
+  const playlist = await playlistRes.text();
+  const segmentUrls = playlist
+    .split("\n")
+    .filter((line) => line.trim() && !line.startsWith("#"))
+    .map((line) => line.trim());
+
+  if (segmentUrls.length === 0) throw new Error("No segments in HLS playlist");
+
+  const segments = await Promise.all(
+    segmentUrls.map(async (url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Segment fetch failed: ${res.status}`);
+      return res.arrayBuffer();
+    })
+  );
+
+  const totalLength = segments.reduce((sum, seg) => sum + seg.byteLength, 0);
+  const combined = new Uint8Array(totalLength);
+  let offset = 0;
+  for (const seg of segments) {
+    combined.set(new Uint8Array(seg), offset);
+    offset += seg.byteLength;
+  }
+
+  const entry: CachedAudio = {
+    buffer: Buffer.from(combined),
+    contentType: "audio/mpeg",
+    cachedAt: Date.now(),
+  };
+
+  evictStale();
+  audioCache.set(cacheKey, entry);
+  inflightFetches.delete(cacheKey);
+  return entry;
+}
+
 function serveFromBuffer(cached: CachedAudio, rangeHeader: string | null): NextResponse {
   const total = cached.buffer.length;
   const headers = new Headers();
@@ -71,6 +111,27 @@ function serveFromBuffer(cached: CachedAudio, rangeHeader: string | null): NextR
 
   headers.set("Content-Length", String(total));
   return new NextResponse(new Uint8Array(cached.buffer), { status: 200, headers });
+}
+
+function proxyAudio(
+  cacheKey: string,
+  stream: StreamInfo,
+  rangeHeader: string | null
+): Promise<NextResponse> {
+  const cached = audioCache.get(cacheKey);
+  if (cached && Date.now() - cached.cachedAt < CACHE_TTL) {
+    return Promise.resolve(serveFromBuffer(cached, rangeHeader));
+  }
+
+  let fetchPromise = inflightFetches.get(cacheKey);
+  if (!fetchPromise) {
+    fetchPromise = stream.isHls
+      ? fetchHlsAndCache(cacheKey, stream.url)
+      : fetchAndCache(cacheKey, stream.url);
+    inflightFetches.set(cacheKey, fetchPromise);
+  }
+
+  return fetchPromise.then((entry) => serveFromBuffer(entry, rangeHeader));
 }
 
 export async function GET(req: NextRequest) {
@@ -108,24 +169,20 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "No stream available" }, { status: 404 });
   }
 
+  // HLS streams can't be played by the browser's Audio element directly.
+  // When the client asks for a URL (non-proxy), point it at the proxy endpoint
+  // so the server concatenates HLS segments into a single playable file.
+  if (!proxy && stream.isHls) {
+    const proxyUrl = `/api/music/stream-url?platform=${platform}&id=${id}&proxy=1`;
+    return NextResponse.json({ url: proxyUrl });
+  }
+
   if (proxy) {
     const cacheKey = `${platform}:${id}`;
     const rangeHeader = req.headers.get("range");
 
-    const cached = audioCache.get(cacheKey);
-    if (cached && Date.now() - cached.cachedAt < CACHE_TTL) {
-      return serveFromBuffer(cached, rangeHeader);
-    }
-
     try {
-      let fetchPromise = inflightFetches.get(cacheKey);
-      if (!fetchPromise) {
-        fetchPromise = fetchAndCache(cacheKey, stream.url);
-        inflightFetches.set(cacheKey, fetchPromise);
-      }
-
-      const entry = await fetchPromise;
-      return serveFromBuffer(entry, rangeHeader);
+      return await proxyAudio(cacheKey, stream, rangeHeader);
     } catch {
       inflightFetches.delete(cacheKey);
       return NextResponse.json({ error: "Stream fetch failed" }, { status: 502 });

@@ -102,18 +102,28 @@ export const soundcloudProvider: MusicProvider = {
     if (!res.ok) return null;
 
     const track: SCTrack = await res.json();
-    const progressive = track.media?.transcodings?.find(
+    const transcodings = track.media?.transcodings;
+    if (!transcodings?.length) return null;
+
+    // Prefer progressive (direct file URL), fall back to HLS
+    const progressive = transcodings.find(
       (t) => t.format.protocol === "progressive"
     );
-    if (!progressive) return null;
+    const hls = transcodings.find(
+      (t) => t.format.protocol === "hls" && t.format.mime_type.includes("mpeg")
+    );
+    const transcoding = progressive || hls;
+    if (!transcoding) return null;
 
-    const streamRes = await fetch(`${progressive.url}?client_id=${clientId}`);
+    const streamRes = await fetch(`${transcoding.url}?client_id=${clientId}`);
     if (!streamRes.ok) return null;
 
     const streamData = await streamRes.json();
+
     return {
       url: streamData.url,
-      expiresAt: Date.now() + 4 * 60 * 60 * 1000, // ~4 hours
+      expiresAt: Date.now() + 4 * 60 * 60 * 1000,
+      isHls: !progressive && !!hls,
     };
   },
 };

@@ -15,4 +15,5 @@ export interface UnifiedSearchResult {
 export interface StreamInfo {
   url: string;
   expiresAt?: number;
+  isHls?: boolean;
 }
