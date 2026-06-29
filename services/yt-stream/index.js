@@ -32,23 +32,37 @@ function auth(req, res, next) {
   next();
 }
 
-async function extractUrl(id) {
-  const cached = urlCache.get(id);
-  if (cached && cached.expiresAt > Date.now()) return cached.url;
+const PLAYER_CLIENTS = ["mediaconnect", "web", "android_creator", "ios"];
 
+async function tryExtract(id, playerClient) {
   const { stdout } = await execFileAsync(
     "yt-dlp",
     [
       "-f", "bestaudio[ext=m4a]/bestaudio",
       "-g",
       "--no-warnings",
-      "--extractor-args", "youtube:player_client=mediaconnect",
+      "--extractor-args", `youtube:player_client=${playerClient}`,
       `https://music.youtube.com/watch?v=${id}`,
     ],
     { timeout: 30000 }
   );
+  return stdout.trim() || null;
+}
 
-  const url = stdout.trim();
+async function extractUrl(id) {
+  const cached = urlCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) return cached.url;
+
+  let url = null;
+  for (const client of PLAYER_CLIENTS) {
+    try {
+      url = await tryExtract(id, client);
+      if (url) break;
+    } catch (e) {
+      console.warn(`yt-dlp failed with ${client}:`, e.message?.slice(0, 120));
+    }
+  }
+
   if (!url) return null;
 
   urlCache.set(id, { url, expiresAt: Date.now() + 4 * 60 * 60 * 1000 });
