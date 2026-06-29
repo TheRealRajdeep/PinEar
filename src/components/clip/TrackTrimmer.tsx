@@ -79,11 +79,22 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
   clipStartSecRef.current = startMs / 1000;
   clipDurationMsRef.current = clipMs;
 
-  // Resolve stream URL — always proxy so audio is same-origin (needed for Web Audio API muffle effect)
   useEffect(() => {
     if (streamUrl) return;
-    const apiUrl = `/api/music/stream-url?platform=${track.platform}&id=${track.externalId}&proxy=1`;
-    setStreamUrl(apiUrl);
+    const apiUrl = `/api/music/stream-url?platform=${track.platform}&id=${track.externalId}`;
+
+    if (track.platform === "YOUTUBE_MUSIC") {
+      (async () => {
+        try {
+          const res = await fetch(apiUrl);
+          if (!res.ok) return;
+          const data = await res.json();
+          if (data?.url) setStreamUrl(data.url);
+        } catch {}
+      })();
+    } else {
+      setStreamUrl(`${apiUrl}&proxy=1`);
+    }
   }, [track.platform, track.externalId, streamUrl]);
 
   // --- Audio preload: create element early so it buffers while waveform analyzes ---
