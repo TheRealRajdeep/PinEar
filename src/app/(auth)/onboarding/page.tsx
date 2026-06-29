@@ -90,7 +90,7 @@ export default function OnboardingPage() {
           </motion.div>
 
           <h1 className="text-2xl font-bold tracking-tight mb-1">
-            Welcome to MusicClips
+            Welcome to PinEar
           </h1>
           <p className="text-muted text-sm">
             We&apos;ve generated a username for you

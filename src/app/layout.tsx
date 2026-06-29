@@ -23,19 +23,23 @@ const halvar = localFont({
 
 export const metadata: Metadata = {
   title: {
-    default: "MusicClips",
-    template: "%s · MusicClips",
+    default: "PinEar",
+    template: "%s · PinEar",
   },
   description: "Share your favorite song moments with friends. Clip, trim, and share tracks from SoundCloud and YouTube Music.",
+  icons: {
+    icon: "/logo.png",
+    apple: "/logo.png",
+  },
   openGraph: {
-    title: "MusicClips",
+    title: "PinEar",
     description: "Share your favorite song moments with friends.",
-    siteName: "MusicClips",
+    siteName: "PinEar",
     type: "website",
   },
   twitter: {
     card: "summary",
-    title: "MusicClips",
+    title: "PinEar",
     description: "Share your favorite song moments with friends.",
   },
 };

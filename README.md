@@ -1,6 +1,8 @@
-# MusicClips
+# PinEar
 
-MusicClips is a social platform for sharing music moments. Find a song on SoundCloud or YouTube Music, trim a 15-60 second clip, and share it with your followers. Think of it as Instagram Stories, but for music.
+PinEar is a social platform for sharing music moments. Find a song on SoundCloud or YouTube Music, trim a 15-60 second clip, and share it with your followers. Think of it as Instagram Stories, but for music.
+
+<video src="public/signup-video.mp4" autoplay muted loop playsinline></video>
 
 ## What You Can Do
 
@@ -25,7 +27,7 @@ flowchart LR
     D --> E["People listen, like,<br/>comment & repost"]
 ```
 
-You don't upload any audio files. MusicClips streams directly from the original platform — you're just picking the best part and sharing it.
+You don't upload any audio files. PinEar streams directly from the original platform — you're just picking the best part and sharing it.
 
 ## The Feed
 
@@ -60,7 +62,7 @@ flowchart TB
 
 ## Privacy Controls
 
-Not everything has to be public. MusicClips gives you layered control over who sees what.
+Not everything has to be public. PinEar gives you layered control over who sees what.
 
 ```mermaid
 %%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#8b5cf6', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#7c3aed', 'secondaryColor': '#1e1b4b', 'secondaryTextColor': '#c4b5fd', 'secondaryBorderColor': '#3730a3', 'lineColor': '#7c3aed', 'textColor': '#e9e5f5'}}}%%
@@ -87,7 +89,7 @@ Every clip has a visual waveform built from the actual audio data. The bars repr
 
 During creation, the waveform is interactive — drag to select exactly which section to clip. During playback in the feed, it shows a progress bar moving through the bars so you can see where you are in the clip.
 
-The audio streams directly from SoundCloud or YouTube Music through the MusicClips server, so playback works everywhere without needing accounts on those platforms.
+The audio streams directly from SoundCloud or YouTube Music through the PinEar server, so playback works everywhere without needing accounts on those platforms.
 
 ## Notifications
 
@@ -167,7 +169,7 @@ Visitors can see your follower and following counts, and tap them to see the ful
 ### Environment Variables
 
 ```env
-DATABASE_URL="postgresql://user:password@localhost:5432/musicclips"
+DATABASE_URL="postgresql://user:password@localhost:5432/pinear"
 NEXTAUTH_URL="http://localhost:3000"
 NEXTAUTH_SECRET="your-secret"
 GOOGLE_CLIENT_ID="your-google-client-id"

@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { motion } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { MusicNote01Icon } from "@hugeicons/core-free-icons";
+import Image from "next/image";
 import { NAV_ITEMS } from "@/lib/constants";
 import { useHaptics } from "@/hooks/useHaptics";
 import { useUnreadCount } from "@/hooks/useUnreadCount";
@@ -19,11 +19,19 @@ export function Sidebar() {
   return (
     <aside className="hidden lg:flex flex-col w-64 h-screen sticky top-0 border-r border-border bg-surface/50 backdrop-blur-xl">
       <div className="p-6">
-        <Link href="/feed" className="flex items-center gap-2.5 group">
-          <div className="w-9 h-9 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center group-hover:bg-accent/20 transition-colors">
-            <HugeiconsIcon icon={MusicNote01Icon} size={20} className="text-accent" />
-          </div>
-          <span className="text-lg font-bold tracking-tight">MusicClips</span>
+        <Link href="/feed" className="flex items-center gap-3 group">
+          <Image
+            src="/logo.png"
+            alt="PinEar"
+            width={36}
+            height={36}
+            className="rounded-xl"
+          />
+          <span className="text-lg font-bold tracking-tight" style={{
+            backgroundImage: "linear-gradient(to top, rgba(139, 92, 246, 0.35) 35%, transparent 35%)",
+          }}>
+            PinEar
+          </span>
         </Link>
       </div>
 
