@@ -7,6 +7,14 @@ const app = express();
 const PORT = process.env.PORT || 3001;
 const API_SECRET = process.env.API_SECRET;
 
+app.use((req, res, next) => {
+  res.header("Access-Control-Allow-Origin", "*");
+  res.header("Access-Control-Allow-Headers", "Authorization, Range");
+  res.header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges, Content-Length");
+  if (req.method === "OPTIONS") return res.sendStatus(204);
+  next();
+});
+
 // In-memory URL cache (videoId → { url, expiresAt })
 const urlCache = new Map();
 

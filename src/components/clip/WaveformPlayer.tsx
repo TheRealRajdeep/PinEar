@@ -107,11 +107,6 @@ export function WaveformPlayer({
       return;
     }
 
-    if (platform === "YOUTUBE_MUSIC") {
-      playAudio(`${apiUrl}&proxy=1`);
-      return;
-    }
-
     if (resolvedUrl) {
       playAudio(resolvedUrl);
       return;
@@ -126,7 +121,7 @@ export function WaveformPlayer({
         playAudio(data.url);
       }
     } catch {}
-  }, [isPlaying, platform, apiUrl, resolvedUrl, playAudio, halt]);
+  }, [isPlaying, apiUrl, resolvedUrl, playAudio, halt]);
 
   useEffect(() => {
     return () => halt();

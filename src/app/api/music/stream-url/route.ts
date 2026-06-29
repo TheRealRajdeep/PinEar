@@ -87,7 +87,17 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing platform or id" }, { status: 400 });
   }
 
-  // Cache the resolved stream URL — avoids re-calling SoundCloud/YouTube every play
+  // YouTube Music streams are served directly by the Railway proxy service —
+  // skip Redis cache (URL is deterministic) and skip Vercel-side audio proxying.
+  if (platform === "YOUTUBE_MUSIC") {
+    const stream = await getStreamUrl(platform, id);
+    if (!stream) {
+      return NextResponse.json({ error: "No stream available" }, { status: 404 });
+    }
+    return NextResponse.json(stream);
+  }
+
+  // SoundCloud: cache the resolved stream URL in Redis
   const streamCacheKey = `stream:${platform}:${id}`;
   const stream = await cacheGet<StreamInfo | null>(
     streamCacheKey,
@@ -98,7 +108,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "No stream available" }, { status: 404 });
   }
 
-  if (proxy || platform === "YOUTUBE_MUSIC") {
+  if (proxy) {
     const cacheKey = `${platform}:${id}`;
     const rangeHeader = req.headers.get("range");
 
