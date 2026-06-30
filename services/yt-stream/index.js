@@ -32,15 +32,16 @@ function auth(req, res, next) {
   next();
 }
 
-const PLAYER_CLIENTS = ["mediaconnect", "web", "android_creator", "ios"];
+const PLAYER_CLIENTS = ["mediaconnect", "android_creator", "android_music", "web_music", "ios", "ios_music"];
 
 async function tryExtract(id, playerClient) {
   const { stdout } = await execFileAsync(
     "yt-dlp",
     [
-      "-f", "bestaudio[ext=m4a]/bestaudio",
+      "-f", "bestaudio[ext=m4a]/bestaudio/bestaudio[acodec=opus]/bestaudio",
       "-g",
       "--no-warnings",
+      "--force-ipv4",
       "--extractor-args", `youtube:player_client=${playerClient}`,
       `https://music.youtube.com/watch?v=${id}`,
     ],
@@ -49,17 +50,46 @@ async function tryExtract(id, playerClient) {
   return stdout.trim() || null;
 }
 
+async function tryExtractJson(id) {
+  const { stdout } = await execFileAsync(
+    "yt-dlp",
+    [
+      "-f", "bestaudio",
+      "-j",
+      "--no-warnings",
+      "--force-ipv4",
+      `https://music.youtube.com/watch?v=${id}`,
+    ],
+    { timeout: 30000 }
+  );
+  const info = JSON.parse(stdout);
+  return info.url || null;
+}
+
 async function extractUrl(id) {
   const cached = urlCache.get(id);
   if (cached && cached.expiresAt > Date.now()) return cached.url;
 
   let url = null;
+
   for (const client of PLAYER_CLIENTS) {
     try {
       url = await tryExtract(id, client);
-      if (url) break;
+      if (url) {
+        console.log(`[yt] extracted with ${client} for ${id}`);
+        break;
+      }
     } catch (e) {
-      console.warn(`yt-dlp failed with ${client}:`, e.message?.slice(0, 120));
+      console.warn(`[yt] ${client} failed for ${id}:`, e.stderr?.slice(0, 300) || e.message?.slice(0, 300));
+    }
+  }
+
+  if (!url) {
+    try {
+      url = await tryExtractJson(id);
+      if (url) console.log(`[yt] extracted via json fallback for ${id}`);
+    } catch (e) {
+      console.warn(`[yt] json fallback failed for ${id}:`, e.stderr?.slice(0, 300) || e.message?.slice(0, 300));
     }
   }
 
