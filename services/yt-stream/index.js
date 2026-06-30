@@ -35,27 +35,13 @@ function auth(req, res, next) {
   next();
 }
 
-async function listFormats(id) {
-  const args = ["--list-formats", "--force-ipv4", "--verbose"];
-  if (HAS_COOKIES) args.push("--cookies", COOKIES_PATH);
-  args.push(`https://music.youtube.com/watch?v=${id}`);
-  try {
-    const { stdout, stderr } = await execFileAsync("yt-dlp", args, { timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
-    if (stderr) console.log(`[yt] stderr for ${id}:\n${stderr.slice(0, 2000)}`);
-    console.log(`[yt] formats for ${id}:\n${stdout.slice(0, 1000)}`);
-  } catch (e) {
-    console.warn(`[yt] list-formats failed:\nstdout: ${e.stdout?.slice(0, 500)}\nstderr: ${e.stderr?.slice(0, 1000)}`);
-  }
-}
-
 async function extractUrl(id) {
-  await listFormats(id);
-
   const baseArgs = [
     "-f", "ba/b",
     "-g",
     "--no-warnings",
     "--force-ipv4",
+    "--js-runtimes", "node",
   ];
   if (HAS_COOKIES) baseArgs.push("--cookies", COOKIES_PATH);
 
