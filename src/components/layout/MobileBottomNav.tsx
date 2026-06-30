@@ -48,13 +48,6 @@ export function MobileBottomNav() {
                   )}
                 </div>
                 <span className="text-[10px] font-medium">{item.label}</span>
-                {isActive && (
-                  <motion.div
-                    className="absolute -top-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-accent"
-                    layoutId="mobile-nav-dot"
-                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                  />
-                )}
               </motion.div>
             </Link>
           );
