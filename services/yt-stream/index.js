@@ -35,9 +35,23 @@ function auth(req, res, next) {
   next();
 }
 
+async function listFormats(id) {
+  const args = ["--list-formats", "--force-ipv4"];
+  if (HAS_COOKIES) args.push("--cookies", COOKIES_PATH);
+  args.push(`https://music.youtube.com/watch?v=${id}`);
+  try {
+    const { stdout } = await execFileAsync("yt-dlp", args, { timeout: 30000, maxBuffer: 10 * 1024 * 1024 });
+    console.log(`[yt] formats for ${id}:\n${stdout}`);
+  } catch (e) {
+    console.warn(`[yt] list-formats failed: ${e.stderr?.slice(0, 500) || e.message?.slice(0, 500)}`);
+  }
+}
+
 async function extractUrl(id) {
+  await listFormats(id);
+
   const baseArgs = [
-    "-f", "bestaudio[ext=m4a]/bestaudio[acodec=opus]/bestaudio",
+    "-f", "ba/b",
     "-g",
     "--no-warnings",
     "--force-ipv4",
@@ -54,7 +68,7 @@ async function extractUrl(id) {
       }
       args.push(`https://music.youtube.com/watch?v=${id}`);
 
-      const { stdout, stderr } = await execFileAsync("yt-dlp", args, {
+      const { stdout } = await execFileAsync("yt-dlp", args, {
         timeout: 30000,
         maxBuffer: 10 * 1024 * 1024,
       });
