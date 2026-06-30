@@ -51,33 +51,18 @@ async function extractUrl(id) {
   ];
   if (HAS_COOKIES) baseArgs.push("--cookies", COOKIES_PATH);
 
-  const clients = ["default", "web_music", "android_music", "ios_music", "tv"];
+  baseArgs.push(`https://music.youtube.com/watch?v=${id}`);
 
-  for (const client of clients) {
-    try {
-      const args = [...baseArgs];
-      if (client !== "default") {
-        args.push("--extractor-args", `youtube:player_client=${client}`);
-      }
-      args.push(`https://music.youtube.com/watch?v=${id}`);
+  const { stdout } = await execFileAsync("yt-dlp", baseArgs, {
+    timeout: 60000,
+    maxBuffer: 10 * 1024 * 1024,
+  });
+  const url = stdout.trim();
+  if (!url) throw new Error("No URL returned");
 
-      const { stdout } = await execFileAsync("yt-dlp", args, {
-        timeout: 60000,
-        maxBuffer: 10 * 1024 * 1024,
-      });
-      const url = stdout.trim();
-      if (url) {
-        console.log(`[yt] extracted with ${client} for ${id}`);
-        urlCache.set(id, { url, expiresAt: Date.now() + URL_CACHE_TTL });
-        return url;
-      }
-    } catch (e) {
-      const err = e.stderr?.slice(0, 300) || e.message?.slice(0, 300);
-      console.warn(`[yt] ${client} failed for ${id}: ${err}`);
-    }
-  }
-
-  throw new Error("All extraction methods failed");
+  console.log(`[yt] extracted for ${id}`);
+  urlCache.set(id, { url, expiresAt: Date.now() + URL_CACHE_TTL });
+  return url;
 }
 
 function evictStaleAudio() {
@@ -121,6 +106,20 @@ function serveBuffer(req, res, buffer, contentType) {
   });
   return res.end(buffer);
 }
+
+app.get("/prefetch", auth, async (req, res) => {
+  const ids = (req.query.ids || "").split(",").filter(Boolean).slice(0, 5);
+  if (!ids.length) return res.status(400).json({ error: "Missing ids" });
+
+  res.json({ queued: ids.length });
+
+  for (const id of ids) {
+    if (urlCache.has(id) && urlCache.get(id).expiresAt > Date.now()) continue;
+    extractUrl(id).catch((e) =>
+      console.warn(`[yt] prefetch failed for ${id}:`, e.message?.slice(0, 100))
+    );
+  }
+});
 
 app.get("/extract", auth, async (req, res) => {
   const { id } = req.query;

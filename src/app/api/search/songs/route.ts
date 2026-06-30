@@ -4,6 +4,15 @@ import { authOptions } from "@/lib/auth";
 import { searchAllPlatforms } from "@/server/music";
 import { cacheGet, TTL } from "@/lib/redis";
 
+const YT_STREAM_URL = process.env.YT_STREAM_URL;
+const YT_STREAM_SECRET = process.env.YT_STREAM_SECRET;
+
+function prefetchYouTubeUrls(ids: string[]) {
+  if (!YT_STREAM_URL || ids.length === 0) return;
+  const secret = YT_STREAM_SECRET ? `&token=${encodeURIComponent(YT_STREAM_SECRET)}` : "";
+  fetch(`${YT_STREAM_URL}/prefetch?ids=${ids.join(",")}${secret}`).catch(() => {});
+}
+
 export async function GET(req: NextRequest) {
   const session = await getServerSession(authOptions);
   if (!session?.user) {
@@ -30,6 +39,12 @@ export async function GET(req: NextRequest) {
     TTL.SEARCH_RESULTS,
     () => searchAllPlatforms(query, limit, offset)
   );
+
+  const ytIds = results
+    .filter((r) => r.platform === "YOUTUBE_MUSIC")
+    .slice(0, 3)
+    .map((r) => r.externalId);
+  prefetchYouTubeUrls(ytIds);
 
   return NextResponse.json({ results, hasMore: results.length >= limit });
 }
