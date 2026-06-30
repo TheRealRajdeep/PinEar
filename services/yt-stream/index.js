@@ -1,5 +1,5 @@
 const express = require("express");
-const { execFile } = require("child_process");
+const { execFile, spawn } = require("child_process");
 const { promisify } = require("util");
 const fs = require("fs");
 
@@ -65,6 +65,56 @@ async function extractUrl(id) {
   return url;
 }
 
+const downloadInflight = new Map();
+
+function downloadAndCache(id) {
+  if (audioCache.has(id) && Date.now() - audioCache.get(id).cachedAt < AUDIO_CACHE_TTL) {
+    return Promise.resolve(audioCache.get(id));
+  }
+  if (downloadInflight.has(id)) return downloadInflight.get(id);
+
+  const promise = new Promise((resolve, reject) => {
+    const args = [
+      "-f", "ba/b",
+      "-o", "-",
+      "--force-ipv4",
+      "--js-runtimes", "node",
+      "--no-playlist",
+    ];
+    if (HAS_COOKIES) args.push("--cookies", COOKIES_PATH);
+    args.push(`https://music.youtube.com/watch?v=${id}`);
+
+    const proc = spawn("yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
+    const chunks = [];
+    let stderr = "";
+
+    proc.stdout.on("data", (chunk) => chunks.push(chunk));
+    proc.stderr.on("data", (data) => { stderr += data.toString(); });
+
+    proc.on("close", (code) => {
+      downloadInflight.delete(id);
+      if (code !== 0 || chunks.length === 0) {
+        console.error(`[yt] download failed for ${id} (code ${code}):`, stderr.slice(0, 300));
+        return reject(new Error("Download failed"));
+      }
+      const buffer = Buffer.concat(chunks);
+      console.log(`[yt] downloaded ${buffer.length} bytes for ${id}`);
+      const entry = { buffer, contentType: "audio/webm", cachedAt: Date.now() };
+      evictStaleAudio();
+      audioCache.set(id, entry);
+      resolve(entry);
+    });
+
+    proc.on("error", (e) => {
+      downloadInflight.delete(id);
+      reject(e);
+    });
+  });
+
+  downloadInflight.set(id, promise);
+  return promise;
+}
+
 function evictStaleAudio() {
   const now = Date.now();
   for (const [key, entry] of audioCache) {
@@ -108,16 +158,18 @@ function serveBuffer(req, res, buffer, contentType) {
 }
 
 app.get("/prefetch", auth, async (req, res) => {
-  const ids = (req.query.ids || "").split(",").filter(Boolean).slice(0, 5);
+  const ids = (req.query.ids || "").split(",").filter(Boolean).slice(0, 3);
   if (!ids.length) return res.status(400).json({ error: "Missing ids" });
 
   res.json({ queued: ids.length });
 
   for (const id of ids) {
-    if (urlCache.has(id) && urlCache.get(id).expiresAt > Date.now()) continue;
-    extractUrl(id).catch((e) =>
-      console.warn(`[yt] prefetch failed for ${id}:`, e.message?.slice(0, 100))
-    );
+    if (audioCache.has(id) && Date.now() - audioCache.get(id).cachedAt < AUDIO_CACHE_TTL) continue;
+    try {
+      await downloadAndCache(id);
+    } catch (e) {
+      console.warn(`[yt] prefetch download failed for ${id}:`, e.message?.slice(0, 100));
+    }
   }
 });
 
@@ -138,47 +190,9 @@ app.get("/stream", auth, async (req, res) => {
   const { id } = req.query;
   if (!id) return res.status(400).json({ error: "Missing id" });
 
-  const cached = audioCache.get(id);
-  if (cached && Date.now() - cached.cachedAt < AUDIO_CACHE_TTL) {
-    return serveBuffer(req, res, cached.buffer, cached.contentType);
-  }
-
   try {
-    const url = await extractUrl(id);
-
-    const audioRes = await fetch(url);
-    if (!audioRes.ok) {
-      console.error(`[yt] audio fetch ${audioRes.status} for ${id}`);
-      return res.status(502).json({ error: "Audio fetch failed" });
-    }
-
-    const contentType = audioRes.headers.get("content-type") || "audio/mp4";
-    const contentLength = audioRes.headers.get("content-length");
-
-    const headers = { "Content-Type": contentType, "Cache-Control": "public, max-age=600" };
-    if (contentLength) headers["Content-Length"] = contentLength;
-    res.writeHead(200, headers);
-
-    const { Readable } = require("stream");
-    const stream = Readable.fromWeb(audioRes.body);
-    const chunks = [];
-
-    stream.on("data", (chunk) => chunks.push(chunk));
-    stream.pipe(res);
-
-    stream.on("end", () => {
-      const buffer = Buffer.concat(chunks);
-      console.log(`[yt] streamed ${buffer.length} bytes for ${id}`);
-      if (buffer.length > 0) {
-        evictStaleAudio();
-        audioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
-      }
-    });
-
-    stream.on("error", (e) => {
-      console.error(`[yt] stream pipe error for ${id}:`, e.message?.slice(0, 200));
-      if (!res.headersSent) res.status(502).json({ error: "Stream failed" });
-    });
+    const entry = await downloadAndCache(id);
+    return serveBuffer(req, res, entry.buffer, entry.contentType);
   } catch (e) {
     console.error("[yt] stream failed:", e.message?.slice(0, 200));
     if (!res.headersSent) return res.status(502).json({ error: "Stream failed" });

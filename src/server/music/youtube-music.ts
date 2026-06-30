@@ -59,18 +59,6 @@ export const youtubeMusicProvider: MusicProvider = {
     }
 
     const secret = YT_STREAM_SECRET ? `&token=${encodeURIComponent(YT_STREAM_SECRET)}` : "";
-
-    try {
-      const res = await fetch(
-        `${YT_STREAM_URL}/extract?id=${encodeURIComponent(externalId)}${secret}`,
-        { signal: AbortSignal.timeout(15000) }
-      );
-      if (res.ok) {
-        const data = await res.json();
-        if (data.url) return { url: data.url };
-      }
-    } catch {}
-
     return {
       url: `${YT_STREAM_URL}/stream?id=${encodeURIComponent(externalId)}${secret}`,
     };

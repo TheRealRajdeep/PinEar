@@ -7,7 +7,7 @@ import { cacheGet, TTL } from "@/lib/redis";
 const YT_STREAM_URL = process.env.YT_STREAM_URL;
 const YT_STREAM_SECRET = process.env.YT_STREAM_SECRET;
 
-function prefetchYouTubeUrls(ids: string[]) {
+function prefetchYouTubeAudio(ids: string[]) {
   if (!YT_STREAM_URL || ids.length === 0) return;
   const secret = YT_STREAM_SECRET ? `&token=${encodeURIComponent(YT_STREAM_SECRET)}` : "";
   fetch(`${YT_STREAM_URL}/prefetch?ids=${ids.join(",")}${secret}`).catch(() => {});
@@ -42,9 +42,9 @@ export async function GET(req: NextRequest) {
 
   const ytIds = results
     .filter((r) => r.platform === "YOUTUBE_MUSIC")
-    .slice(0, 3)
+    .slice(0, 2)
     .map((r) => r.externalId);
-  prefetchYouTubeUrls(ytIds);
+  prefetchYouTubeAudio(ytIds);
 
   return NextResponse.json({ results, hasMore: results.length >= limit });
 }
