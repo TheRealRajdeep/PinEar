@@ -3,6 +3,8 @@ import { UnifiedSearchResult, StreamInfo } from "./types";
 
 const SC_API = "https://api-v2.soundcloud.com";
 const FALLBACK_CLIENT_ID = "89n1uhMENQOJPcBqZii6idmfiCzReibQ";
+const YT_STREAM_URL = process.env.YT_STREAM_URL;
+const YT_STREAM_SECRET = process.env.YT_STREAM_SECRET;
 
 async function scrapeClientId(): Promise<string> {
   const pageRes = await fetch("https://soundcloud.com/", {
@@ -99,6 +101,16 @@ export const soundcloudProvider: MusicProvider = {
   },
 
   async getStreamUrl(externalId): Promise<StreamInfo | null> {
+    // Route through Railway microservice (same as YouTube) to avoid
+    // SoundCloud blocking Vercel datacenter IPs.
+    if (YT_STREAM_URL) {
+      const secret = YT_STREAM_SECRET ? `&token=${encodeURIComponent(YT_STREAM_SECRET)}` : "";
+      return {
+        url: `${YT_STREAM_URL}/sc/stream?id=${encodeURIComponent(externalId)}${secret}`,
+      };
+    }
+
+    // Fallback: direct SC API (local dev without Railway)
     try {
       const clientId = await getOrRefreshClientId();
 
@@ -115,7 +127,6 @@ export const soundcloudProvider: MusicProvider = {
         return null;
       }
 
-      // Prefer progressive (direct file URL), fall back to HLS
       const progressive = transcodings.find(
         (t) => t.format.protocol === "progressive"
       );

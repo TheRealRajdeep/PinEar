@@ -83,18 +83,14 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
     if (streamUrl) return;
     const apiUrl = `/api/music/stream-url?platform=${track.platform}&id=${track.externalId}`;
 
-    if (track.platform === "YOUTUBE_MUSIC") {
-      (async () => {
-        try {
-          const res = await fetch(apiUrl);
-          if (!res.ok) return;
-          const data = await res.json();
-          if (data?.url) setStreamUrl(data.url);
-        } catch {}
-      })();
-    } else {
-      setStreamUrl(`${apiUrl}&proxy=1`);
-    }
+    (async () => {
+      try {
+        const res = await fetch(apiUrl);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.url) setStreamUrl(data.url);
+      } catch {}
+    })();
   }, [track.platform, track.externalId, streamUrl]);
 
   // --- Audio preload: create element early so it buffers while waveform analyzes ---

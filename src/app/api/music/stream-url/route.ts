@@ -148,9 +148,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "Missing platform or id" }, { status: 400 });
   }
 
-  // YouTube Music streams are served directly by the Railway proxy service —
-  // skip Redis cache (URL is deterministic) and skip Vercel-side audio proxying.
-  if (platform === "YOUTUBE_MUSIC") {
+  // Both YouTube Music and SoundCloud streams are served by the Railway proxy
+  // service — skip Redis cache (URL is deterministic) and skip Vercel-side
+  // audio proxying. The Railway service handles client_id management, stream
+  // resolution, HLS concatenation, and audio buffering.
+  if (process.env.YT_STREAM_URL) {
     const stream = await getStreamUrl(platform, id);
     if (!stream) {
       return NextResponse.json({ error: "No stream available" }, { status: 404 });
@@ -158,7 +160,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(stream);
   }
 
-  // SoundCloud: cache the resolved stream URL in Redis
+  // Fallback for local dev (no Railway service): resolve and optionally proxy
   const streamCacheKey = `stream:${platform}:${id}`;
   let stream: StreamInfo | null;
   try {
@@ -176,9 +178,6 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "No stream available" }, { status: 404 });
   }
 
-  // HLS streams can't be played by the browser's Audio element directly.
-  // When the client asks for a URL (non-proxy), point it at the proxy endpoint
-  // so the server concatenates HLS segments into a single playable file.
   if (!proxy && stream.isHls) {
     const proxyUrl = `/api/music/stream-url?platform=${platform}&id=${id}&proxy=1`;
     return NextResponse.json({ url: proxyUrl });
