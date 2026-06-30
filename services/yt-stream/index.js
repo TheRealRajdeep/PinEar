@@ -128,9 +128,15 @@ app.get("/stream", auth, async (req, res) => {
   try {
     const url = await extractUrl(id);
 
-    const audioRes = await fetch(url);
+    console.log(`[yt] fetching tunnel: ${url.slice(0, 120)}`);
+    const audioRes = await fetch(url, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
+      redirect: "follow",
+    });
+    console.log(`[yt] tunnel response: ${audioRes.status} type=${audioRes.headers.get("content-type")} len=${audioRes.headers.get("content-length")}`);
     if (!audioRes.ok) {
-      console.error(`[yt] audio fetch ${audioRes.status} for ${id}`);
+      const errText = await audioRes.text();
+      console.error(`[yt] tunnel error for ${id}: ${errText.slice(0, 300)}`);
       return res.status(502).json({ error: "Audio fetch failed" });
     }
 
