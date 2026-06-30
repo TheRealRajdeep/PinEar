@@ -3,7 +3,8 @@ const express = require("express");
 const app = express();
 const PORT = process.env.PORT || 3001;
 const API_SECRET = process.env.API_SECRET;
-const COBALT_API = process.env.COBALT_API || "https://api.cobalt.tools";
+
+const PIPED_INSTANCES = (process.env.PIPED_INSTANCES || "https://pipedapi.kavin.rocks,https://pipedapi.adminforge.de,https://pipedapi.in.projectsegfau.lt").split(",");
 
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
@@ -26,39 +27,38 @@ function auth(req, res, next) {
   next();
 }
 
-async function extractUrl(id) {
-  const res = await fetch(COBALT_API, {
-    method: "POST",
-    headers: {
-      "Accept": "application/json",
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      url: `https://music.youtube.com/watch?v=${id}`,
-      downloadMode: "audio",
-      audioFormat: "best",
-    }),
-  });
+async function extractAudioUrl(id) {
+  for (const instance of PIPED_INSTANCES) {
+    try {
+      const res = await fetch(`${instance}/streams/${id}`, {
+        headers: { "User-Agent": "Mozilla/5.0" },
+        signal: AbortSignal.timeout(15000),
+      });
 
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`Cobalt ${res.status}: ${text.slice(0, 200)}`);
+      if (!res.ok) {
+        console.warn(`[yt] piped ${instance} returned ${res.status} for ${id}`);
+        continue;
+      }
+
+      const data = await res.json();
+      const streams = data.audioStreams;
+      if (!streams?.length) {
+        console.warn(`[yt] piped ${instance} returned no audio streams for ${id}`);
+        continue;
+      }
+
+      const best = streams
+        .filter((s) => s.contentLength > 0)
+        .sort((a, b) => b.bitrate - a.bitrate)[0] || streams[0];
+
+      console.log(`[yt] piped ${instance} → ${best.mimeType} ${best.bitrate}bps for ${id}`);
+      return { url: best.url, contentType: best.mimeType || "audio/mp4" };
+    } catch (e) {
+      console.warn(`[yt] piped ${instance} failed for ${id}:`, e.message?.slice(0, 200));
+    }
   }
 
-  const data = await res.json();
-
-  if (data.status === "tunnel" || data.status === "redirect") {
-    console.log(`[yt] cobalt ${data.status} for ${id}`);
-    return data.url;
-  }
-
-  if (data.status === "picker" && data.picker?.length) {
-    const audio = data.picker.find((p) => p.type === "audio") || data.picker[0];
-    console.log(`[yt] cobalt picker for ${id}`);
-    return audio.url;
-  }
-
-  throw new Error(`Cobalt: ${data.error?.code || JSON.stringify(data).slice(0, 200)}`);
+  throw new Error("All Piped instances failed");
 }
 
 function evictStaleAudio() {
@@ -108,7 +108,7 @@ app.get("/extract", auth, async (req, res) => {
   if (!id) return res.status(400).json({ error: "Missing id" });
 
   try {
-    const url = await extractUrl(id);
+    const { url } = await extractAudioUrl(id);
     return res.json({ url });
   } catch (e) {
     console.error("[yt] extract failed:", e.message?.slice(0, 200));
@@ -126,23 +126,23 @@ app.get("/stream", auth, async (req, res) => {
   }
 
   try {
-    const url = await extractUrl(id);
+    const { url, contentType } = await extractAudioUrl(id);
 
-    console.log(`[yt] fetching tunnel: ${url.slice(0, 120)}`);
     const audioRes = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" },
-      redirect: "follow",
+      headers: { "User-Agent": "Mozilla/5.0" },
+      signal: AbortSignal.timeout(30000),
     });
-    console.log(`[yt] tunnel response: ${audioRes.status} type=${audioRes.headers.get("content-type")} len=${audioRes.headers.get("content-length")}`);
     if (!audioRes.ok) {
-      const errText = await audioRes.text();
-      console.error(`[yt] tunnel error for ${id}: ${errText.slice(0, 300)}`);
+      console.error(`[yt] audio fetch ${audioRes.status} for ${id}`);
       return res.status(502).json({ error: "Audio fetch failed" });
     }
 
     const buffer = Buffer.from(await audioRes.arrayBuffer());
-    const contentType = audioRes.headers.get("content-type") || "audio/mp4";
     console.log(`[yt] fetched ${buffer.length} bytes for ${id}`);
+
+    if (buffer.length === 0) {
+      return res.status(502).json({ error: "Empty audio response" });
+    }
 
     evictStaleAudio();
     audioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
@@ -303,4 +303,4 @@ app.get("/sc/stream", auth, async (req, res) => {
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
-app.listen(PORT, () => console.log(`yt-stream listening on :${PORT} (cobalt: ${COBALT_API})`));
+app.listen(PORT, () => console.log(`yt-stream listening on :${PORT} (piped instances: ${PIPED_INSTANCES.length})`));
