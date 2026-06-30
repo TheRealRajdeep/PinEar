@@ -1,10 +1,41 @@
 const express = require("express");
+const ytdl = require("@distube/ytdl-core");
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 const API_SECRET = process.env.API_SECRET;
 
-const PIPED_INSTANCES = (process.env.PIPED_INSTANCES || "https://pipedapi.kavin.rocks,https://pipedapi.adminforge.de,https://pipedapi.in.projectsegfau.lt").split(",");
+// Parse Netscape cookies.txt format into ytdl-core cookie objects
+function parseCookies(raw) {
+  return raw
+    .split("\n")
+    .filter((l) => l.trim() && !l.startsWith("#"))
+    .map((line) => {
+      const parts = line.split("\t");
+      if (parts.length < 7) return null;
+      return {
+        domain: parts[0],
+        httpOnly: parts[0].startsWith("#HttpOnly_"),
+        path: parts[2],
+        secure: parts[3] === "TRUE",
+        expires: parseInt(parts[4], 10) || undefined,
+        name: parts[5],
+        value: parts[6],
+      };
+    })
+    .filter(Boolean);
+}
+
+let agent = null;
+if (process.env.YT_COOKIES) {
+  try {
+    const cookies = parseCookies(process.env.YT_COOKIES);
+    agent = ytdl.createAgent(cookies);
+    console.log(`[yt] loaded ${cookies.length} cookies`);
+  } catch (e) {
+    console.error("[yt] failed to parse cookies:", e.message);
+  }
+}
 
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
@@ -27,38 +58,33 @@ function auth(req, res, next) {
   next();
 }
 
-async function extractAudioUrl(id) {
-  for (const instance of PIPED_INSTANCES) {
-    try {
-      const res = await fetch(`${instance}/streams/${id}`, {
-        headers: { "User-Agent": "Mozilla/5.0" },
-        signal: AbortSignal.timeout(15000),
-      });
+async function getAudioStream(id) {
+  const url = `https://music.youtube.com/watch?v=${id}`;
+  const opts = agent ? { agent } : {};
 
-      if (!res.ok) {
-        console.warn(`[yt] piped ${instance} returned ${res.status} for ${id}`);
-        continue;
-      }
+  const info = await ytdl.getInfo(url, opts);
+  const format = ytdl.chooseFormat(info.formats, { quality: "highestaudio", filter: "audioonly" });
 
-      const data = await res.json();
-      const streams = data.audioStreams;
-      if (!streams?.length) {
-        console.warn(`[yt] piped ${instance} returned no audio streams for ${id}`);
-        continue;
-      }
+  if (!format) throw new Error("No audio format found");
 
-      const best = streams
-        .filter((s) => s.contentLength > 0)
-        .sort((a, b) => b.bitrate - a.bitrate)[0] || streams[0];
+  console.log(`[yt] found ${format.mimeType} ${format.audioBitrate}kbps for ${id}`);
 
-      console.log(`[yt] piped ${instance} → ${best.mimeType} ${best.bitrate}bps for ${id}`);
-      return { url: best.url, contentType: best.mimeType || "audio/mp4" };
-    } catch (e) {
-      console.warn(`[yt] piped ${instance} failed for ${id}:`, e.message?.slice(0, 200));
-    }
-  }
+  const audioRes = await fetch(format.url, {
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+    },
+    signal: AbortSignal.timeout(30000),
+  });
 
-  throw new Error("All Piped instances failed");
+  if (!audioRes.ok) throw new Error(`Audio fetch failed: ${audioRes.status}`);
+
+  const buffer = Buffer.from(await audioRes.arrayBuffer());
+  console.log(`[yt] fetched ${buffer.length} bytes for ${id}`);
+
+  if (buffer.length === 0) throw new Error("Empty audio response");
+
+  const contentType = format.mimeType?.split(";")[0] || "audio/mp4";
+  return { buffer, contentType };
 }
 
 function evictStaleAudio() {
@@ -108,8 +134,11 @@ app.get("/extract", auth, async (req, res) => {
   if (!id) return res.status(400).json({ error: "Missing id" });
 
   try {
-    const { url } = await extractAudioUrl(id);
-    return res.json({ url });
+    const url = `https://music.youtube.com/watch?v=${id}`;
+    const opts = agent ? { agent } : {};
+    const info = await ytdl.getInfo(url, opts);
+    const format = ytdl.chooseFormat(info.formats, { quality: "highestaudio", filter: "audioonly" });
+    return res.json({ url: format.url });
   } catch (e) {
     console.error("[yt] extract failed:", e.message?.slice(0, 200));
     return res.status(502).json({ error: "Extraction failed" });
@@ -126,23 +155,7 @@ app.get("/stream", auth, async (req, res) => {
   }
 
   try {
-    const { url, contentType } = await extractAudioUrl(id);
-
-    const audioRes = await fetch(url, {
-      headers: { "User-Agent": "Mozilla/5.0" },
-      signal: AbortSignal.timeout(30000),
-    });
-    if (!audioRes.ok) {
-      console.error(`[yt] audio fetch ${audioRes.status} for ${id}`);
-      return res.status(502).json({ error: "Audio fetch failed" });
-    }
-
-    const buffer = Buffer.from(await audioRes.arrayBuffer());
-    console.log(`[yt] fetched ${buffer.length} bytes for ${id}`);
-
-    if (buffer.length === 0) {
-      return res.status(502).json({ error: "Empty audio response" });
-    }
+    const { buffer, contentType } = await getAudioStream(id);
 
     evictStaleAudio();
     audioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
@@ -303,4 +316,4 @@ app.get("/sc/stream", auth, async (req, res) => {
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
-app.listen(PORT, () => console.log(`yt-stream listening on :${PORT} (piped instances: ${PIPED_INSTANCES.length})`));
+app.listen(PORT, () => console.log(`yt-stream listening on :${PORT} (cookies: ${agent ? "yes" : "no"})`));

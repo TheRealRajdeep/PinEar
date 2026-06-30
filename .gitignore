@@ -40,6 +40,9 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
+# cookies (sensitive auth tokens)
+cookies.txt
+
 # ytmusic-api dumps
 *-player-script.js
 

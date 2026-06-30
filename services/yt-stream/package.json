@@ -6,6 +6,7 @@
     "start": "node index.js"
   },
   "dependencies": {
+    "@distube/ytdl-core": "^4.16.12",
     "express": "^5.1.0"
   }
 }
