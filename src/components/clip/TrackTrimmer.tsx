@@ -104,7 +104,6 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
     setAudioLoaded(false);
 
     const a = new Audio();
-    a.crossOrigin = "anonymous";
     a.preload = "auto";
     a.setAttribute("data-src", streamUrl);
     a.src = streamUrl;

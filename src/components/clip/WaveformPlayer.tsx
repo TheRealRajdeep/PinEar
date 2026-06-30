@@ -75,7 +75,6 @@ export function WaveformPlayer({
       existing?.removeAttribute("src");
       existing?.load();
       audioRef.current = new Audio(url);
-      audioRef.current.crossOrigin = "anonymous";
       audioRef.current.preload = "auto";
     }
 
