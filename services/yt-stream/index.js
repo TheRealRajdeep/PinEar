@@ -1,11 +1,9 @@
 const express = require("express");
-const { execFile } = require("child_process");
-const { promisify } = require("util");
 
-const execFileAsync = promisify(execFile);
 const app = express();
 const PORT = process.env.PORT || 3001;
 const API_SECRET = process.env.API_SECRET;
+const COBALT_API = process.env.COBALT_API || "https://api.cobalt.tools";
 
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
@@ -15,10 +13,6 @@ app.use((req, res, next) => {
   next();
 });
 
-// In-memory URL cache (videoId → { url, expiresAt })
-const urlCache = new Map();
-
-// In-memory audio buffer cache (videoId → { buffer, contentType, cachedAt })
 const audioCache = new Map();
 const AUDIO_CACHE_TTL = 10 * 60 * 1000;
 const MAX_AUDIO_ENTRIES = 15;
@@ -32,79 +26,39 @@ function auth(req, res, next) {
   next();
 }
 
-const PLAYER_CLIENTS = ["mediaconnect", "android_creator", "android_music", "web_music", "ios", "ios_music"];
-
-async function tryExtract(id, playerClient) {
-  const { stdout } = await execFileAsync(
-    "yt-dlp",
-    [
-      "-f", "bestaudio[ext=m4a]/bestaudio/bestaudio[acodec=opus]/bestaudio",
-      "-g",
-      "--no-warnings",
-      "--force-ipv4",
-      "--extractor-args", `youtube:player_client=${playerClient}`,
-      `https://music.youtube.com/watch?v=${id}`,
-    ],
-    { timeout: 30000 }
-  );
-  return stdout.trim() || null;
-}
-
-async function tryExtractJson(id) {
-  const { stdout } = await execFileAsync(
-    "yt-dlp",
-    [
-      "-f", "bestaudio",
-      "-j",
-      "--no-warnings",
-      "--force-ipv4",
-      `https://music.youtube.com/watch?v=${id}`,
-    ],
-    { timeout: 30000 }
-  );
-  const info = JSON.parse(stdout);
-  return info.url || null;
-}
-
 async function extractUrl(id) {
-  const cached = urlCache.get(id);
-  if (cached && cached.expiresAt > Date.now()) return cached.url;
+  const res = await fetch(COBALT_API, {
+    method: "POST",
+    headers: {
+      "Accept": "application/json",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      url: `https://music.youtube.com/watch?v=${id}`,
+      downloadMode: "audio",
+      audioFormat: "best",
+    }),
+  });
 
-  let url = null;
-
-  for (const client of PLAYER_CLIENTS) {
-    try {
-      url = await tryExtract(id, client);
-      if (url) {
-        console.log(`[yt] extracted with ${client} for ${id}`);
-        break;
-      }
-    } catch (e) {
-      console.warn(`[yt] ${client} failed for ${id}:`, e.stderr?.slice(0, 300) || e.message?.slice(0, 300));
-    }
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Cobalt ${res.status}: ${text.slice(0, 200)}`);
   }
 
-  if (!url) {
-    try {
-      url = await tryExtractJson(id);
-      if (url) console.log(`[yt] extracted via json fallback for ${id}`);
-    } catch (e) {
-      console.warn(`[yt] json fallback failed for ${id}:`, e.stderr?.slice(0, 300) || e.message?.slice(0, 300));
-    }
+  const data = await res.json();
+
+  if (data.status === "tunnel" || data.status === "redirect") {
+    console.log(`[yt] cobalt ${data.status} for ${id}`);
+    return data.url;
   }
 
-  if (!url) return null;
-
-  urlCache.set(id, { url, expiresAt: Date.now() + 4 * 60 * 60 * 1000 });
-
-  if (urlCache.size > 100) {
-    const now = Date.now();
-    for (const [key, val] of urlCache) {
-      if (val.expiresAt < now) urlCache.delete(key);
-    }
+  if (data.status === "picker" && data.picker?.length) {
+    const audio = data.picker.find((p) => p.type === "audio") || data.picker[0];
+    console.log(`[yt] cobalt picker for ${id}`);
+    return audio.url;
   }
 
-  return url;
+  throw new Error(`Cobalt: ${data.error?.code || JSON.stringify(data).slice(0, 200)}`);
 }
 
 function evictStaleAudio() {
@@ -120,16 +74,44 @@ function evictStaleAudio() {
   }
 }
 
+function serveBuffer(req, res, buffer, contentType) {
+  const total = buffer.length;
+  const range = req.headers.range;
+
+  if (range) {
+    const match = range.match(/bytes=(\d+)-(\d*)/);
+    if (match) {
+      const start = parseInt(match[1], 10);
+      const end = match[2] ? parseInt(match[2], 10) : total - 1;
+      res.writeHead(206, {
+        "Content-Type": contentType,
+        "Content-Range": `bytes ${start}-${end}/${total}`,
+        "Content-Length": end - start + 1,
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "public, max-age=600",
+      });
+      return res.end(buffer.subarray(start, end + 1));
+    }
+  }
+
+  res.writeHead(200, {
+    "Content-Type": contentType,
+    "Content-Length": total,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "public, max-age=600",
+  });
+  return res.end(buffer);
+}
+
 app.get("/extract", auth, async (req, res) => {
   const { id } = req.query;
   if (!id) return res.status(400).json({ error: "Missing id" });
 
   try {
     const url = await extractUrl(id);
-    if (!url) return res.status(404).json({ error: "No stream found" });
-    return res.json({ url, expiresAt: Date.now() + 4 * 60 * 60 * 1000 });
+    return res.json({ url });
   } catch (e) {
-    console.error("yt-dlp failed:", e.message?.slice(0, 200));
+    console.error("[yt] extract failed:", e.message?.slice(0, 200));
     return res.status(502).json({ error: "Extraction failed" });
   }
 });
@@ -140,78 +122,26 @@ app.get("/stream", auth, async (req, res) => {
 
   const cached = audioCache.get(id);
   if (cached && Date.now() - cached.cachedAt < AUDIO_CACHE_TTL) {
-    const total = cached.buffer.length;
-    const range = req.headers.range;
-
-    if (range) {
-      const match = range.match(/bytes=(\d+)-(\d*)/);
-      if (match) {
-        const start = parseInt(match[1], 10);
-        const end = match[2] ? parseInt(match[2], 10) : total - 1;
-        res.writeHead(206, {
-          "Content-Type": cached.contentType,
-          "Content-Range": `bytes ${start}-${end}/${total}`,
-          "Content-Length": end - start + 1,
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "public, max-age=600",
-        });
-        return res.end(cached.buffer.subarray(start, end + 1));
-      }
-    }
-
-    res.writeHead(200, {
-      "Content-Type": cached.contentType,
-      "Content-Length": total,
-      "Accept-Ranges": "bytes",
-      "Cache-Control": "public, max-age=600",
-    });
-    return res.end(cached.buffer);
+    return serveBuffer(req, res, cached.buffer, cached.contentType);
   }
 
   try {
     const url = await extractUrl(id);
-    if (!url) return res.status(404).json({ error: "No stream found" });
 
     const audioRes = await fetch(url, { headers: { Range: "bytes=0-" } });
     if (!audioRes.ok && audioRes.status !== 206) {
       return res.status(502).json({ error: "Audio fetch failed" });
     }
 
-    const arrayBuffer = await audioRes.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
+    const buffer = Buffer.from(await audioRes.arrayBuffer());
     const contentType = audioRes.headers.get("content-type") || "audio/mp4";
 
     evictStaleAudio();
     audioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
 
-    const total = buffer.length;
-    const range = req.headers.range;
-
-    if (range) {
-      const match = range.match(/bytes=(\d+)-(\d*)/);
-      if (match) {
-        const start = parseInt(match[1], 10);
-        const end = match[2] ? parseInt(match[2], 10) : total - 1;
-        res.writeHead(206, {
-          "Content-Type": contentType,
-          "Content-Range": `bytes ${start}-${end}/${total}`,
-          "Content-Length": end - start + 1,
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "public, max-age=600",
-        });
-        return res.end(buffer.subarray(start, end + 1));
-      }
-    }
-
-    res.writeHead(200, {
-      "Content-Type": contentType,
-      "Content-Length": total,
-      "Accept-Ranges": "bytes",
-      "Cache-Control": "public, max-age=600",
-    });
-    return res.end(buffer);
+    return serveBuffer(req, res, buffer, contentType);
   } catch (e) {
-    console.error("stream failed:", e.message?.slice(0, 200));
+    console.error("[yt] stream failed:", e.message?.slice(0, 200));
     return res.status(502).json({ error: "Stream failed" });
   }
 });
@@ -345,32 +275,7 @@ app.get("/sc/stream", auth, async (req, res) => {
 
   const cached = scAudioCache.get(id);
   if (cached && Date.now() - cached.cachedAt < AUDIO_CACHE_TTL) {
-    const total = cached.buffer.length;
-    const range = req.headers.range;
-
-    if (range) {
-      const match = range.match(/bytes=(\d+)-(\d*)/);
-      if (match) {
-        const start = parseInt(match[1], 10);
-        const end = match[2] ? parseInt(match[2], 10) : total - 1;
-        res.writeHead(206, {
-          "Content-Type": cached.contentType,
-          "Content-Range": `bytes ${start}-${end}/${total}`,
-          "Content-Length": end - start + 1,
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "public, max-age=600",
-        });
-        return res.end(cached.buffer.subarray(start, end + 1));
-      }
-    }
-
-    res.writeHead(200, {
-      "Content-Type": cached.contentType,
-      "Content-Length": total,
-      "Accept-Ranges": "bytes",
-      "Cache-Control": "public, max-age=600",
-    });
-    return res.end(cached.buffer);
+    return serveBuffer(req, res, cached.buffer, cached.contentType);
   }
 
   try {
@@ -381,32 +286,7 @@ app.get("/sc/stream", auth, async (req, res) => {
     evictStaleSc();
     scAudioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
 
-    const total = buffer.length;
-    const range = req.headers.range;
-
-    if (range) {
-      const match = range.match(/bytes=(\d+)-(\d*)/);
-      if (match) {
-        const start = parseInt(match[1], 10);
-        const end = match[2] ? parseInt(match[2], 10) : total - 1;
-        res.writeHead(206, {
-          "Content-Type": contentType,
-          "Content-Range": `bytes ${start}-${end}/${total}`,
-          "Content-Length": end - start + 1,
-          "Accept-Ranges": "bytes",
-          "Cache-Control": "public, max-age=600",
-        });
-        return res.end(buffer.subarray(start, end + 1));
-      }
-    }
-
-    res.writeHead(200, {
-      "Content-Type": contentType,
-      "Content-Length": total,
-      "Accept-Ranges": "bytes",
-      "Cache-Control": "public, max-age=600",
-    });
-    return res.end(buffer);
+    return serveBuffer(req, res, buffer, contentType);
   } catch (e) {
     console.error("[sc] stream failed:", e.message?.slice(0, 200));
     return res.status(502).json({ error: "SoundCloud stream failed" });
@@ -415,4 +295,4 @@ app.get("/sc/stream", auth, async (req, res) => {
 
 app.get("/health", (_req, res) => res.json({ ok: true }));
 
-app.listen(PORT, () => console.log(`yt-stream listening on :${PORT}`));
+app.listen(PORT, () => console.log(`yt-stream listening on :${PORT} (cobalt: ${COBALT_API})`));
