@@ -22,6 +22,9 @@ app.use((req, res, next) => {
   next();
 });
 
+const urlCache = new Map();
+const URL_CACHE_TTL = 30 * 60 * 1000;
+
 const audioCache = new Map();
 const AUDIO_CACHE_TTL = 10 * 60 * 1000;
 const MAX_AUDIO_ENTRIES = 15;
@@ -36,6 +39,9 @@ function auth(req, res, next) {
 }
 
 async function extractUrl(id) {
+  const cached = urlCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) return cached.url;
+
   const baseArgs = [
     "-f", "ba/b",
     "-g",
@@ -56,12 +62,13 @@ async function extractUrl(id) {
       args.push(`https://music.youtube.com/watch?v=${id}`);
 
       const { stdout } = await execFileAsync("yt-dlp", args, {
-        timeout: 30000,
+        timeout: 60000,
         maxBuffer: 10 * 1024 * 1024,
       });
       const url = stdout.trim();
       if (url) {
         console.log(`[yt] extracted with ${client} for ${id}`);
+        urlCache.set(id, { url, expiresAt: Date.now() + URL_CACHE_TTL });
         return url;
       }
     } catch (e) {
@@ -146,21 +153,36 @@ app.get("/stream", auth, async (req, res) => {
       return res.status(502).json({ error: "Audio fetch failed" });
     }
 
-    const buffer = Buffer.from(await audioRes.arrayBuffer());
     const contentType = audioRes.headers.get("content-type") || "audio/mp4";
-    console.log(`[yt] fetched ${buffer.length} bytes for ${id}`);
+    const contentLength = audioRes.headers.get("content-length");
 
-    if (buffer.length === 0) {
-      return res.status(502).json({ error: "Empty audio" });
-    }
+    const headers = { "Content-Type": contentType, "Cache-Control": "public, max-age=600" };
+    if (contentLength) headers["Content-Length"] = contentLength;
+    res.writeHead(200, headers);
 
-    evictStaleAudio();
-    audioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
+    const { Readable } = require("stream");
+    const stream = Readable.fromWeb(audioRes.body);
+    const chunks = [];
 
-    return serveBuffer(req, res, buffer, contentType);
+    stream.on("data", (chunk) => chunks.push(chunk));
+    stream.pipe(res);
+
+    stream.on("end", () => {
+      const buffer = Buffer.concat(chunks);
+      console.log(`[yt] streamed ${buffer.length} bytes for ${id}`);
+      if (buffer.length > 0) {
+        evictStaleAudio();
+        audioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
+      }
+    });
+
+    stream.on("error", (e) => {
+      console.error(`[yt] stream pipe error for ${id}:`, e.message?.slice(0, 200));
+      if (!res.headersSent) res.status(502).json({ error: "Stream failed" });
+    });
   } catch (e) {
     console.error("[yt] stream failed:", e.message?.slice(0, 200));
-    return res.status(502).json({ error: "Stream failed" });
+    if (!res.headersSent) return res.status(502).json({ error: "Stream failed" });
   }
 });
 
