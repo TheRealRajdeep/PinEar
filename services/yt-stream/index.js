@@ -63,11 +63,23 @@ async function getAudioStream(id) {
   const opts = agent ? { agent } : {};
 
   const info = await ytdl.getInfo(url, opts);
-  const format = ytdl.chooseFormat(info.formats, { quality: "highestaudio", filter: "audioonly" });
+
+  console.log(`[yt] formats for ${id}: ${info.formats.length} total, types: ${[...new Set(info.formats.map((f) => f.mimeType?.split(";")[0]))].join(", ")}`);
+
+  let format;
+  try {
+    format = ytdl.chooseFormat(info.formats, { quality: "highestaudio", filter: "audioonly" });
+  } catch {
+    try {
+      format = ytdl.chooseFormat(info.formats, { quality: "highestaudio" });
+    } catch {
+      format = info.formats.find((f) => f.hasAudio);
+    }
+  }
 
   if (!format) throw new Error("No audio format found");
 
-  console.log(`[yt] found ${format.mimeType} ${format.audioBitrate}kbps for ${id}`);
+  console.log(`[yt] picked ${format.mimeType} bitrate=${format.audioBitrate} hasVideo=${format.hasVideo} for ${id}`);
 
   const audioRes = await fetch(format.url, {
     headers: {
