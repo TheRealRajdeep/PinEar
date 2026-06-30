@@ -128,13 +128,15 @@ app.get("/stream", auth, async (req, res) => {
   try {
     const url = await extractUrl(id);
 
-    const audioRes = await fetch(url, { headers: { Range: "bytes=0-" } });
-    if (!audioRes.ok && audioRes.status !== 206) {
+    const audioRes = await fetch(url);
+    if (!audioRes.ok) {
+      console.error(`[yt] audio fetch ${audioRes.status} for ${id}`);
       return res.status(502).json({ error: "Audio fetch failed" });
     }
 
     const buffer = Buffer.from(await audioRes.arrayBuffer());
     const contentType = audioRes.headers.get("content-type") || "audio/mp4";
+    console.log(`[yt] fetched ${buffer.length} bytes for ${id}`);
 
     evictStaleAudio();
     audioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
