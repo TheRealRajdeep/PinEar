@@ -199,6 +199,89 @@ app.get("/stream", auth, async (req, res) => {
   }
 });
 
+app.get("/stream/progressive", auth, async (req, res) => {
+  const { id } = req.query;
+  if (!id) return res.status(400).json({ error: "Missing id" });
+
+  // Serve from cache if available
+  const cached = audioCache.get(id);
+  if (cached && Date.now() - cached.cachedAt < AUDIO_CACHE_TTL) {
+    return serveBuffer(req, res, cached.buffer, cached.contentType);
+  }
+
+  // If another endpoint already started downloading this id, await that
+  // and serve from cache once it finishes (avoids duplicate yt-dlp spawns)
+  if (downloadInflight.has(id)) {
+    try {
+      const entry = await downloadInflight.get(id);
+      return serveBuffer(req, res, entry.buffer, entry.contentType);
+    } catch (e) {
+      console.error("[yt] progressive inflight failed:", e.message?.slice(0, 200));
+      if (!res.headersSent) return res.status(502).json({ error: "Stream failed" });
+      return;
+    }
+  }
+
+  // Pipe yt-dlp stdout directly to the response as chunks arrive
+  const args = [
+    "-f", "ba/b",
+    "-o", "-",
+    "--force-ipv4",
+    "--js-runtimes", "node",
+    "--no-playlist",
+  ];
+  if (HAS_COOKIES) args.push("--cookies", COOKIES_PATH);
+  args.push(`https://music.youtube.com/watch?v=${id}`);
+
+  const proc = spawn("yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
+  const chunks = [];
+  let stderr = "";
+  let headersSent = false;
+
+  proc.stdout.on("data", (chunk) => {
+    if (!headersSent) {
+      headersSent = true;
+      res.writeHead(200, {
+        "Content-Type": "audio/webm",
+        "Cache-Control": "no-cache",
+      });
+    }
+    chunks.push(chunk);
+    if (!res.destroyed) res.write(chunk);
+  });
+
+  proc.stderr.on("data", (data) => { stderr += data.toString(); });
+
+  proc.on("close", (code) => {
+    if (code !== 0 || chunks.length === 0) {
+      console.error(`[yt] progressive failed for ${id} (code ${code}):`, stderr.slice(0, 300));
+      if (!headersSent && !res.headersSent) {
+        return res.status(502).json({ error: "Stream failed" });
+      }
+    } else {
+      // Cache the complete buffer for future requests
+      const buffer = Buffer.concat(chunks);
+      console.log(`[yt] progressive streamed+cached ${buffer.length} bytes for ${id}`);
+      evictStaleAudio();
+      audioCache.set(id, { buffer, contentType: "audio/webm", cachedAt: Date.now() });
+    }
+    if (!res.destroyed) res.end();
+  });
+
+  proc.on("error", (e) => {
+    console.error(`[yt] progressive spawn error for ${id}:`, e.message);
+    if (!headersSent && !res.headersSent) {
+      return res.status(502).json({ error: "Stream failed" });
+    }
+    if (!res.destroyed) res.end();
+  });
+
+  // Kill the process if the client disconnects early
+  req.on("close", () => {
+    if (!proc.killed) proc.kill();
+  });
+});
+
 // ---------------------------------------------------------------------------
 // SoundCloud support
 // ---------------------------------------------------------------------------
@@ -343,6 +426,109 @@ app.get("/sc/stream", auth, async (req, res) => {
   } catch (e) {
     console.error("[sc] stream failed:", e.message?.slice(0, 200));
     return res.status(502).json({ error: "SoundCloud stream failed" });
+  }
+});
+
+app.get("/sc/stream/progressive", auth, async (req, res) => {
+  const { id } = req.query;
+  if (!id) return res.status(400).json({ error: "Missing id" });
+
+  // Serve from cache if available
+  const cached = scAudioCache.get(id);
+  if (cached && Date.now() - cached.cachedAt < AUDIO_CACHE_TTL) {
+    return serveBuffer(req, res, cached.buffer, cached.contentType);
+  }
+
+  try {
+    const clientId = await getScClientId();
+    const { url: streamUrl, isHls } = await resolveScStream(id, clientId);
+
+    if (!isHls) {
+      // Progressive protocol: pipe the fetch body directly to the response
+      const audioRes = await fetch(streamUrl, { headers: { Range: "bytes=0-" } });
+      if (!audioRes.ok && audioRes.status !== 206) {
+        return res.status(502).json({ error: "Audio fetch failed" });
+      }
+
+      const contentType = audioRes.headers.get("content-type") || "audio/mpeg";
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Cache-Control": "no-cache",
+      });
+
+      const chunks = [];
+      const reader = audioRes.body.getReader();
+
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const buf = Buffer.from(value);
+          chunks.push(buf);
+          if (!res.destroyed) res.write(buf);
+        }
+      } catch (e) {
+        console.error(`[sc] progressive pipe error for ${id}:`, e.message?.slice(0, 200));
+      }
+
+      // Cache the complete buffer
+      if (chunks.length > 0) {
+        const buffer = Buffer.concat(chunks);
+        evictStaleSc();
+        scAudioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
+        console.log(`[sc] progressive streamed+cached ${buffer.length} bytes for ${id}`);
+      }
+
+      if (!res.destroyed) res.end();
+    } else {
+      // HLS: fetch segments sequentially, pipe each to response as it completes
+      const playlistRes = await fetch(streamUrl);
+      if (!playlistRes.ok) {
+        return res.status(502).json({ error: "HLS playlist fetch failed" });
+      }
+      const playlist = await playlistRes.text();
+      const segmentUrls = playlist.split("\n").filter((l) => l.trim() && !l.startsWith("#"));
+      if (!segmentUrls.length) {
+        return res.status(502).json({ error: "No HLS segments" });
+      }
+
+      res.writeHead(200, {
+        "Content-Type": "audio/mpeg",
+        "Cache-Control": "no-cache",
+      });
+
+      const allChunks = [];
+
+      for (const segUrl of segmentUrls) {
+        if (res.destroyed) break;
+        try {
+          const segRes = await fetch(segUrl.trim());
+          if (!segRes.ok) {
+            console.error(`[sc] HLS segment fetch failed: ${segRes.status}`);
+            continue;
+          }
+          const segBuffer = Buffer.from(await segRes.arrayBuffer());
+          allChunks.push(segBuffer);
+          if (!res.destroyed) res.write(segBuffer);
+        } catch (e) {
+          console.error(`[sc] HLS segment error:`, e.message?.slice(0, 200));
+        }
+      }
+
+      // Cache the complete buffer
+      if (allChunks.length > 0) {
+        const buffer = Buffer.concat(allChunks);
+        evictStaleSc();
+        scAudioCache.set(id, { buffer, contentType: "audio/mpeg", cachedAt: Date.now() });
+        console.log(`[sc] progressive HLS streamed+cached ${buffer.length} bytes for ${id}`);
+      }
+
+      if (!res.destroyed) res.end();
+    }
+  } catch (e) {
+    console.error("[sc] progressive stream failed:", e.message?.slice(0, 200));
+    if (!res.headersSent) return res.status(502).json({ error: "SoundCloud stream failed" });
+    if (!res.destroyed) res.end();
   }
 });
 

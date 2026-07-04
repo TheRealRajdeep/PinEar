@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useParams } from "next/navigation";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -11,6 +11,7 @@ import {
   Calendar03Icon,
   RepeatIcon,
   AlertCircleIcon,
+  Loading03Icon,
 } from "@hugeicons/core-free-icons";
 import Link from "next/link";
 import { ClipCard } from "@/components/clip/ClipCard";
@@ -279,17 +280,46 @@ export default function ProfilePage() {
 }
 
 function ProfileClips({ userId, clipCount }: { userId: string; clipCount: number }) {
-  const { data, isLoading } = useQuery<{ clips: ClipData[] }>({
+  const {
+    data,
+    isLoading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery<{ clips: ClipData[]; nextCursor: string | null }>({
     queryKey: ["clips", userId],
-    queryFn: async () => {
-      const res = await fetch(`/api/clips?userId=${userId}`);
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams({ userId });
+      if (pageParam) params.set("cursor", pageParam as string);
+      const res = await fetch(`/api/clips?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to load clips");
       return res.json();
     },
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled: clipCount > 0,
   });
 
-  if (clipCount === 0 || (!isLoading && !data?.clips?.length)) {
+  const loaderRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = loaderRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
+        }
+      },
+      { threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const clips = data?.pages.flatMap((p) => p.clips) || [];
+
+  if (clipCount === 0 || (!isLoading && clips.length === 0)) {
     return (
       <motion.div
         className="flex flex-col items-center justify-center py-16 text-center"
@@ -315,25 +345,59 @@ function ProfileClips({ userId, clipCount }: { userId: string; clipCount: number
 
   return (
     <div className="space-y-4">
-      {data!.clips.map((clip) => (
+      {clips.map((clip) => (
         <ClipCard key={clip.id} clip={clip} />
       ))}
+      <div ref={loaderRef} className="flex justify-center py-8">
+        {isFetchingNextPage && (
+          <HugeiconsIcon icon={Loading03Icon} size={20} className="text-accent animate-spin" />
+        )}
+      </div>
     </div>
   );
 }
 
 function ProfileReposts({ userId, repostCount }: { userId: string; repostCount: number }) {
-  const { data, isLoading } = useQuery<{ clips: ClipData[] }>({
+  const {
+    data,
+    isLoading,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useInfiniteQuery<{ clips: ClipData[]; nextCursor: string | null }>({
     queryKey: ["reposts", userId],
-    queryFn: async () => {
-      const res = await fetch(`/api/clips?userId=${userId}&type=reposts`);
+    queryFn: async ({ pageParam }) => {
+      const params = new URLSearchParams({ userId, type: "reposts" });
+      if (pageParam) params.set("cursor", pageParam as string);
+      const res = await fetch(`/api/clips?${params.toString()}`);
       if (!res.ok) throw new Error("Failed to load reposts");
       return res.json();
     },
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled: repostCount > 0,
   });
 
-  if (repostCount === 0 || (!isLoading && !data?.clips?.length)) {
+  const loaderRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = loaderRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && hasNextPage && !isFetchingNextPage) {
+          fetchNextPage();
+        }
+      },
+      { threshold: 0 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const clips = data?.pages.flatMap((p) => p.clips) || [];
+
+  if (repostCount === 0 || (!isLoading && clips.length === 0)) {
     return (
       <motion.div
         className="flex flex-col items-center justify-center py-16 text-center"
@@ -359,9 +423,14 @@ function ProfileReposts({ userId, repostCount }: { userId: string; repostCount: 
 
   return (
     <div className="space-y-4">
-      {data!.clips.map((clip) => (
+      {clips.map((clip) => (
         <ClipCard key={clip.id} clip={clip} />
       ))}
+      <div ref={loaderRef} className="flex justify-center py-8">
+        {isFetchingNextPage && (
+          <HugeiconsIcon icon={Loading03Icon} size={20} className="text-accent animate-spin" />
+        )}
+      </div>
     </div>
   );
 }

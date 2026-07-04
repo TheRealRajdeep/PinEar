@@ -13,15 +13,14 @@ model Account {
   type              String
   provider          String
   providerAccountId String
-  refresh_token     String? @db.Text
-  access_token      String? @db.Text
+  refresh_token     String?
+  access_token      String?
   expires_at        Int?
   token_type        String?
   scope             String?
-  id_token          String? @db.Text
+  id_token          String?
   session_state     String?
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, providerAccountId])
 }
@@ -31,8 +30,7 @@ model Session {
   sessionToken String   @unique
   userId       String
   expires      DateTime
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 model VerificationToken {
@@ -44,37 +42,31 @@ model VerificationToken {
 }
 
 model User {
-  id            String    @id @default(cuid())
-  name          String?
-  email         String    @unique
-  emailVerified DateTime?
-  image         String?
-  username      String    @unique
-  displayName   String?
-  avatarUrl     String?
-  bio           String?   @db.VarChar(160)
-  isPrivate     Boolean   @default(false)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-
-  accounts Account[]
-  sessions Session[]
-
-  clips    Clip[]
-  likes    Like[]
-  comments Comment[]
-  reposts  Repost[]
-
-  following  Follow[] @relation("Follower")
-  followers  Follow[] @relation("Following")
-
-  closeFriendOf CloseFriend[] @relation("CloseFriendOwner")
-  closeFriendIn CloseFriend[] @relation("CloseFriendMember")
-
-  notificationsReceived Notification[] @relation("NotificationRecipient")
-  notificationsSent     Notification[] @relation("NotificationActor")
-
-  commentMentions CommentMention[]
+  id                    String           @id @default(cuid())
+  name                  String?
+  email                 String           @unique
+  emailVerified         DateTime?
+  image                 String?
+  username              String           @unique
+  displayName           String?
+  avatarUrl             String?
+  bio                   String?          @db.VarChar(160)
+  isPrivate             Boolean          @default(false)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  accounts              Account[]
+  clips                 Clip[]
+  closeFriendIn         CloseFriend[]    @relation("CloseFriendMember")
+  closeFriendOf         CloseFriend[]    @relation("CloseFriendOwner")
+  comments              Comment[]
+  commentMentions       CommentMention[]
+  following             Follow[]         @relation("Follower")
+  followers             Follow[]         @relation("Following")
+  likes                 Like[]
+  notificationsSent     Notification[]   @relation("NotificationActor")
+  notificationsReceived Notification[]   @relation("NotificationRecipient")
+  reposts               Repost[]
+  sessions              Session[]
 
   @@index([username])
 }
@@ -84,9 +76,8 @@ model Follow {
   followerId  String
   followingId String
   createdAt   DateTime @default(now())
-
-  follower  User @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
-  following User @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
+  follower    User     @relation("Follower", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("Following", fields: [followingId], references: [id], onDelete: Cascade)
 
   @@unique([followerId, followingId])
   @@index([followerId])
@@ -98,29 +89,27 @@ model CloseFriend {
   ownerId   String
   friendId  String
   createdAt DateTime @default(now())
-
-  owner  User @relation("CloseFriendOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  friend User @relation("CloseFriendMember", fields: [friendId], references: [id], onDelete: Cascade)
+  friend    User     @relation("CloseFriendMember", fields: [friendId], references: [id], onDelete: Cascade)
+  owner     User     @relation("CloseFriendOwner", fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@unique([ownerId, friendId])
   @@index([ownerId])
 }
 
 model Clip {
-  id                 String   @id @default(cuid())
+  id                 String          @id @default(cuid())
   userId             String
-  caption            String?  @db.VarChar(500)
-  isCloseFriendsOnly Boolean  @default(false)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  tracks        ClipTrack[]
-  likes         Like[]
-  comments      Comment[]
-  reposts       Repost[]
-  notifications Notification[]
-  exclusions    ClipExclusion[]
+  caption            String?         @db.VarChar(500)
+  isCloseFriendsOnly Boolean         @default(false)
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  user               User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exclusions         ClipExclusion[]
+  tracks             ClipTrack[]
+  comments           Comment[]
+  likes              Like[]
+  notifications      Notification[]
+  reposts            Repost[]
 
   @@index([userId])
   @@index([createdAt])
@@ -130,8 +119,7 @@ model ClipExclusion {
   id     String @id @default(cuid())
   clipId String
   userId String
-
-  clip Clip @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  clip   Clip   @relation(fields: [clipId], references: [id], onDelete: Cascade)
 
   @@unique([clipId, userId])
   @@index([userId])
@@ -153,16 +141,10 @@ model ClipTrack {
   endMs        Int
   displayOrder Int      @default(0)
   waveformData Json?
-
-  clip Clip @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  clip         Clip     @relation(fields: [clipId], references: [id], onDelete: Cascade)
 
   @@index([clipId])
   @@index([platform, externalId])
-}
-
-enum Platform {
-  SOUNDCLOUD
-  YOUTUBE_MUSIC
 }
 
 model Like {
@@ -170,24 +152,22 @@ model Like {
   userId    String
   clipId    String
   createdAt DateTime @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  clip Clip @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  clip      Clip     @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, clipId])
   @@index([clipId])
 }
 
 model Comment {
-  id        String   @id @default(cuid())
-  userId    String
-  clipId    String
-  content   String   @db.VarChar(500)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-
-  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id            String           @id @default(cuid())
+  userId        String
+  clipId        String
+  content       String           @db.VarChar(500)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
   clip          Clip             @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   mentions      CommentMention[]
   notifications Notification[]
 
@@ -195,12 +175,11 @@ model Comment {
 }
 
 model CommentMention {
-  id              String @id @default(cuid())
+  id              String  @id @default(cuid())
   commentId       String
   mentionedUserId String
-
-  comment       Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
-  mentionedUser User    @relation(fields: [mentionedUserId], references: [id], onDelete: Cascade)
+  comment         Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  mentionedUser   User    @relation(fields: [mentionedUserId], references: [id], onDelete: Cascade)
 
   @@index([mentionedUserId])
 }
@@ -210,9 +189,8 @@ model Repost {
   userId    String
   clipId    String
   createdAt DateTime @default(now())
-
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  clip Clip @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  clip      Clip     @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, clipId])
   @@index([clipId])
@@ -227,14 +205,18 @@ model Notification {
   commentId   String?
   isRead      Boolean          @default(false)
   createdAt   DateTime         @default(now())
-
-  recipient User     @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
-  actor     User     @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
-  clip      Clip?    @relation(fields: [clipId], references: [id], onDelete: Cascade)
-  comment   Comment? @relation(fields: [commentId], references: [id], onDelete: SetNull)
+  actor       User             @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  clip        Clip?            @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  comment     Comment?         @relation(fields: [commentId], references: [id])
+  recipient   User             @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
 
   @@index([recipientId, isRead, createdAt])
   @@index([recipientId, createdAt])
+}
+
+enum Platform {
+  SOUNDCLOUD
+  YOUTUBE_MUSIC
 }
 
 enum NotificationType {

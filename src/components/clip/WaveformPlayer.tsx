@@ -124,12 +124,60 @@ export function WaveformPlayer({
     } catch {}
   }, [isPlaying, apiUrl, resolvedUrl, playAudio, halt]);
 
+  // Prefetch stream URL when component scrolls into view
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || resolvedUrl) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          observer.disconnect();
+          fetch(apiUrl)
+            .then((res) => {
+              if (!res.ok) return;
+              return res.json();
+            })
+            .then((data) => {
+              if (data?.url) {
+                setResolvedUrl(data.url);
+                // Warm the cache via progressive endpoint (fire-and-forget)
+                const progressiveUrl = data.url
+                  .replace("/stream?", "/stream/progressive?")
+                  .replace("/sc/stream?", "/sc/stream/progressive?");
+                if (progressiveUrl !== data.url) {
+                  fetch(progressiveUrl).catch(() => {});
+                }
+                // Pre-create Audio element pointing to the seekable endpoint
+                if (!audioRef.current || audioRef.current.src !== data.url) {
+                  audioRef.current?.pause();
+                  audioRef.current?.removeAttribute("src");
+                  audioRef.current?.load();
+                  const audio = new Audio(data.url);
+                  audio.crossOrigin = "anonymous";
+                  audio.preload = "auto";
+                  audioRef.current = audio;
+                }
+              }
+            })
+            .catch(() => {});
+        }
+      },
+      { threshold: 0.5, rootMargin: "200px" }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [apiUrl, resolvedUrl]);
+
   useEffect(() => {
     return () => halt();
   }, [halt]);
 
   return (
-    <div className="flex items-center gap-3">
+    <div ref={containerRef} className="flex items-center gap-3">
       <button
         onClick={togglePlay}
         className="w-9 h-9 flex-shrink-0 rounded-full bg-accent/10 border border-accent/20
