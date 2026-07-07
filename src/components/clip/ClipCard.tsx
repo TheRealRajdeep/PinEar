@@ -99,8 +99,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
     }
   };
 
-  const track = clip.tracks[activeTrackIdx];
-  if (!track) return null;
+  if (clip.tracks.length === 0) return null;
 
   const handleLike = async () => {
     tap();
@@ -215,91 +214,97 @@ export function ClipCard({ clip }: { clip: ClipData }) {
         </div>
       )}
 
-      {/* Track card */}
-      <div className="mx-4 mb-3 rounded-xl bg-background border border-border overflow-hidden relative">
-        {/* Platform source link */}
-        <a
-          href={getSourceUrl(track)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="absolute top-2.5 right-2.5 z-10 opacity-70 hover:opacity-100 transition-opacity"
+      {/* Track carousel */}
+      <div className="mx-4 mb-3 rounded-xl bg-background border border-border overflow-hidden">
+        <motion.div
+          className="flex"
+          animate={{ x: `-${activeTrackIdx * 100}%` }}
+          transition={{ type: "spring", stiffness: 300, damping: 30 }}
+          drag={clip.tracks.length > 1 ? "x" : false}
+          dragConstraints={{ left: 0, right: 0 }}
+          dragElastic={0.12}
+          onDragEnd={(_, info) => {
+            if (info.offset.x < -50 && activeTrackIdx < clip.tracks.length - 1) {
+              setActiveTrackIdx((prev) => prev + 1);
+            } else if (info.offset.x > 50 && activeTrackIdx > 0) {
+              setActiveTrackIdx((prev) => prev - 1);
+            }
+          }}
+          style={clip.tracks.length > 1 ? { touchAction: "pan-y" } : undefined}
         >
-          <img
-            src={track.platform === "YOUTUBE_MUSIC" ? "/icons/youtube.png" : "/icons/soundcloud.png"}
-            alt={track.platform === "YOUTUBE_MUSIC" ? "YouTube Music" : "SoundCloud"}
-            className="w-7 h-7 object-contain rounded-md"
-          />
-        </a>
-
-        {/* Album art + track info */}
-        <div className="flex items-center gap-3 p-3 pr-12">
-          <div className="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 bg-surface-hover">
-            {track.albumArtUrl ? (
-              <img
-                src={track.albumArtUrl}
-                alt=""
-                className="w-full h-full object-cover"
-              />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <HugeiconsIcon icon={MusicNote01Icon} size={24} className="text-muted" />
-              </div>
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold truncate">{track.title}</p>
-            <p className="text-xs text-muted truncate">{track.artist}</p>
-            <div className="flex items-center gap-2 mt-1">
-              <PlatformBadge platform={track.platform} />
-              <span className="text-[10px] text-muted font-mono">
-                {formatDuration(track.startMs)} – {formatDuration(track.endMs)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        {/* Platform tabs (when multiple tracks) */}
-        {clip.tracks.length > 1 && (
-          <div className="flex gap-1 px-3 pb-2">
-            {clip.tracks.map((t, i) => (
-              <button
-                key={t.id}
-                onClick={() => {
-                  tap();
-                  setActiveTrackIdx(i);
-                }}
-                className={`relative px-3 py-1 rounded-full text-[10px] font-semibold transition-all cursor-pointer ${i === activeTrackIdx
-                    ? "text-white"
-                    : "text-muted hover:text-foreground bg-surface-hover"
-                  }`}
-              >
-                {i === activeTrackIdx && (
-                  <motion.div
-                    className="absolute inset-0 rounded-full bg-accent"
-                    layoutId={`platform-tab-${clip.id}`}
-                    transition={{ type: "spring", stiffness: 400, damping: 30 }}
+          {clip.tracks.map((t) => (
+            <div key={t.id} className="w-full flex-shrink-0">
+              <div className="relative">
+                <a
+                  href={getSourceUrl(t)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="absolute top-2.5 right-2.5 z-10 opacity-70 hover:opacity-100 transition-opacity"
+                >
+                  <img
+                    src={t.platform === "YOUTUBE_MUSIC" ? "/icons/youtube.png" : "/icons/soundcloud.png"}
+                    alt={t.platform === "YOUTUBE_MUSIC" ? "YouTube Music" : "SoundCloud"}
+                    className="w-7 h-7 object-contain rounded-md"
                   />
-                )}
-                <span className="relative z-10">
-                  {t.platform === "SOUNDCLOUD" ? "SoundCloud" : "YouTube"}
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
+                </a>
 
-        {/* Waveform player */}
-        <div className="px-3 pb-3">
-          <WaveformPlayer
-            key={`${track.platform}-${track.externalId}`}
-            platform={track.platform}
-            externalId={track.externalId}
-            startMs={track.startMs}
-            endMs={track.endMs}
-            waveformData={track.waveformData}
-          />
-        </div>
+                <div className="flex items-center gap-3 p-3 pr-12">
+                  <div className="w-14 h-14 rounded-lg overflow-hidden flex-shrink-0 bg-surface-hover">
+                    {t.albumArtUrl ? (
+                      <img
+                        src={t.albumArtUrl}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <HugeiconsIcon icon={MusicNote01Icon} size={24} className="text-muted" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold truncate">{t.title}</p>
+                    <p className="text-xs text-muted truncate">{t.artist}</p>
+                    <div className="flex items-center gap-2 mt-1">
+                      <PlatformBadge platform={t.platform} />
+                      <span className="text-[10px] text-muted font-mono">
+                        {formatDuration(t.startMs)} – {formatDuration(t.endMs)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-3 pb-3">
+                <WaveformPlayer
+                  platform={t.platform}
+                  externalId={t.externalId}
+                  startMs={t.startMs}
+                  endMs={t.endMs}
+                  waveformData={t.waveformData}
+                />
+              </div>
+            </div>
+          ))}
+        </motion.div>
       </div>
+
+      {/* Track indicators */}
+      {clip.tracks.length > 1 && (
+        <div className="flex justify-center gap-1.5 mx-4 mb-3 -mt-1">
+          {clip.tracks.map((_, i) => (
+            <button
+              key={i}
+              onClick={() => { tap(); setActiveTrackIdx(i); }}
+              className={`rounded-full transition-all duration-300 cursor-pointer ${
+                i === activeTrackIdx
+                  ? "w-5 h-1.5 bg-accent"
+                  : "w-1.5 h-1.5 bg-muted/30 hover:bg-muted/50"
+              }`}
+            />
+          ))}
+        </div>
+      )}
 
       {/* Action bar */}
       <div className="flex items-center gap-1 px-4 pb-3">
