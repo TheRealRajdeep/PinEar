@@ -22,7 +22,7 @@ interface TrackTrimmerProps {
   initialStartMs?: number;
   initialEndMs?: number;
   initialBars?: number[];
-  onConfirm: (startMs: number, endMs: number, audio: HTMLAudioElement | null, bars: number[]) => void;
+  onConfirm: (startMs: number, endMs: number, audio: HTMLAudioElement | null, bars: number[], audioBuffer: AudioBuffer | null) => void;
   onBack: () => void;
 }
 
@@ -71,7 +71,7 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
   const startMs = Math.round(startPercent * totalDurationMs);
   const endMs = Math.min(startMs + clipMs, totalDurationMs);
 
-  const { bars, isAnalyzing, isReady } = useWaveform(streamUrl, BAR_COUNT, initialBars);
+  const { bars, isAnalyzing, isReady, audioBuffer } = useWaveform(streamUrl, BAR_COUNT, initialBars);
   const [audioLoaded, setAudioLoaded] = useState(false);
   const bothReady = isReady && audioLoaded;
 
@@ -520,7 +520,7 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
             confirmedRef.current = true;
             cancelAnimationFrame(animFrameRef.current);
             success();
-            onConfirm(startMs, endMs, audioRef.current, bars);
+            onConfirm(startMs, endMs, audioRef.current, bars, audioBuffer);
           }}
           className="flex-1 flex items-center justify-center gap-2 bg-accent hover:bg-accent-hover
             text-white font-medium py-3 px-4 rounded-xl active:scale-[0.98] transition-all cursor-pointer"

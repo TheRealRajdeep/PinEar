@@ -22,11 +22,9 @@ interface MuffledAudio {
   source: AudioBufferSourceNode | null;
 }
 
-async function startMuffledPlayback(url: string, startTime: number): Promise<MuffledAudio> {
+function startMuffledPlayback(buffer: AudioBuffer, startTime: number): MuffledAudio {
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AudioCtx();
-
-  if (ctx.state === "suspended") await ctx.resume();
 
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
@@ -36,25 +34,19 @@ async function startMuffledPlayback(url: string, startTime: number): Promise<Muf
   const gain = ctx.createGain();
   gain.gain.value = 1.0;
 
-  const muffled: MuffledAudio = { ctx, gain, source: null };
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
 
-  try {
-    const res = await fetch(url);
-    const buf = await res.arrayBuffer();
-    const audioBuffer = await ctx.decodeAudioData(buf);
-
-    const source = ctx.createBufferSource();
-    source.buffer = audioBuffer;
-    source.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
+  if (ctx.state === "suspended") {
+    ctx.resume().then(() => source.start(0, startTime));
+  } else {
     source.start(0, startTime);
-    muffled.source = source;
-  } catch {
-    // fetch/decode failed — muffled ref exists but stays silent
   }
 
-  return muffled;
+  return { ctx, gain, source };
 }
 
 export default function CreatePage() {
@@ -94,16 +86,15 @@ export default function CreatePage() {
     setStep("trim");
   };
 
-  const handleTrimConfirm = (startMs: number, endMs: number, audio: HTMLAudioElement | null, bars: number[]) => {
+  const handleTrimConfirm = (startMs: number, endMs: number, audio: HTMLAudioElement | null, bars: number[], audioBuffer: AudioBuffer | null) => {
     if (!currentTrack) return;
 
     if (audio) {
-      const url = audio.src;
       const currentTime = audio.currentTime;
       audio.pause();
-      startMuffledPlayback(url, currentTime).then((m) => {
-        muffledRef.current = m;
-      });
+      if (audioBuffer) {
+        muffledRef.current = startMuffledPlayback(audioBuffer, currentTime);
+      }
     }
 
     setSelectedTracks((prev) => [

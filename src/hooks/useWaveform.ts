@@ -9,6 +9,7 @@ export function useWaveform(url: string | null, barCount: number, initialBars?: 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isReady, setIsReady] = useState(!!initialBars);
   const abortRef = useRef<AbortController | null>(null);
+  const audioBufferRef = useRef<AudioBuffer | null>(null);
 
   useEffect(() => {
     if (!url || initialBars) return;
@@ -52,6 +53,7 @@ export function useWaveform(url: string | null, barCount: number, initialBars?: 
         );
 
         if (!controller.signal.aborted) {
+          audioBufferRef.current = audioBuffer;
           setBars(normalized);
           setIsReady(true);
         }
@@ -79,5 +81,5 @@ export function useWaveform(url: string | null, barCount: number, initialBars?: 
     return () => controller.abort();
   }, [url, barCount]);
 
-  return { bars, isAnalyzing, isReady };
+  return { bars, isAnalyzing, isReady, audioBuffer: audioBufferRef.current };
 }
