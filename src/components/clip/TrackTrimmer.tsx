@@ -22,6 +22,7 @@ interface TrackTrimmerProps {
   initialStartMs?: number;
   initialEndMs?: number;
   initialBars?: number[];
+  initialBuffer?: AudioBuffer;
   onConfirm: (startMs: number, endMs: number, audio: HTMLAudioElement | null, bars: number[], audioBuffer: AudioBuffer | null) => void;
   onBack: () => void;
 }
@@ -35,7 +36,7 @@ function closestDuration(ms: number): ClipDuration {
   return CLIP_DURATIONS.reduce((best, d) => Math.abs(d - sec) < Math.abs(best - sec) ? d : best);
 }
 
-export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars, onConfirm, onBack }: TrackTrimmerProps) {
+export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars, initialBuffer, onConfirm, onBack }: TrackTrimmerProps) {
   const totalMs = track.durationMs || 180000;
   const [clipDuration, setClipDuration] = useState<ClipDuration>(
     initialStartMs != null && initialEndMs != null
@@ -520,7 +521,7 @@ export function TrackTrimmer({ track, initialStartMs, initialEndMs, initialBars,
             confirmedRef.current = true;
             cancelAnimationFrame(animFrameRef.current);
             success();
-            onConfirm(startMs, endMs, audioRef.current, bars, audioBuffer);
+            onConfirm(startMs, endMs, audioRef.current, bars, audioBuffer ?? initialBuffer ?? null);
           }}
           className="flex-1 flex items-center justify-center gap-2 bg-accent hover:bg-accent-hover
             text-white font-medium py-3 px-4 rounded-xl active:scale-[0.98] transition-all cursor-pointer"

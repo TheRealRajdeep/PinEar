@@ -11,6 +11,7 @@ interface SelectedTrack extends UnifiedSearchResult {
   startMs: number;
   endMs: number;
   waveformBars?: number[];
+  cachedBuffer?: AudioBuffer;
 }
 
 const STEPS = ["search", "trim", "publish"] as const;
@@ -99,7 +100,7 @@ export default function CreatePage() {
 
     setSelectedTracks((prev) => [
       ...prev,
-      { ...currentTrack, startMs, endMs, waveformBars: bars },
+      { ...currentTrack, startMs, endMs, waveformBars: bars, cachedBuffer: audioBuffer ?? undefined },
     ]);
     setCurrentTrack(null);
     setStep("publish");
@@ -167,6 +168,7 @@ export default function CreatePage() {
               initialStartMs={(currentTrack as SelectedTrack).startMs}
               initialEndMs={(currentTrack as SelectedTrack).endMs}
               initialBars={(currentTrack as SelectedTrack).waveformBars}
+              initialBuffer={(currentTrack as SelectedTrack).cachedBuffer}
               onConfirm={handleTrimConfirm}
               onBack={handleBack}
             />
