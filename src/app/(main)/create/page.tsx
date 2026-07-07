@@ -24,7 +24,9 @@ interface MuffledAudio {
 }
 
 function muffleAudio(audio: HTMLAudioElement): MuffledAudio {
-  const ctx = new AudioContext();
+  const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new AudioCtx();
+
   const source = ctx.createMediaElementSource(audio);
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
@@ -36,6 +38,14 @@ function muffleAudio(audio: HTMLAudioElement): MuffledAudio {
   source.connect(filter);
   filter.connect(gain);
   gain.connect(ctx.destination);
+
+  // iOS starts AudioContext suspended — resume it and re-trigger playback
+  // so audio routes through the Web Audio graph instead of going silent
+  if (ctx.state === "suspended") {
+    ctx.resume().then(() => {
+      audio.play().catch(() => {});
+    });
+  }
 
   return { audio, ctx, gain, filter };
 }

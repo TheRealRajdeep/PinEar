@@ -27,7 +27,8 @@ export function useWaveform(url: string | null, barCount: number, initialBars?: 
         const arrayBuffer = await res.arrayBuffer();
         if (controller.signal.aborted) return;
 
-        const audioCtx = new AudioContext();
+        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const audioCtx = new AudioCtx();
         const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
 
         // Use the first channel's raw PCM data
