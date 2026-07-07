@@ -17,37 +17,44 @@ const STEPS = ["search", "trim", "publish"] as const;
 type Step = (typeof STEPS)[number];
 
 interface MuffledAudio {
-  audio: HTMLAudioElement;
   ctx: AudioContext;
   gain: GainNode;
-  filter: BiquadFilterNode;
+  source: AudioBufferSourceNode | null;
 }
 
-function muffleAudio(audio: HTMLAudioElement): MuffledAudio {
+async function startMuffledPlayback(url: string, startTime: number): Promise<MuffledAudio> {
   const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const ctx = new AudioCtx();
 
-  const source = ctx.createMediaElementSource(audio);
+  if (ctx.state === "suspended") await ctx.resume();
+
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
   filter.frequency.value = 350;
   filter.Q.value = 0.5;
+
   const gain = ctx.createGain();
   gain.gain.value = 1.0;
 
-  source.connect(filter);
-  filter.connect(gain);
-  gain.connect(ctx.destination);
+  const muffled: MuffledAudio = { ctx, gain, source: null };
 
-  // iOS starts AudioContext suspended — resume it and re-trigger playback
-  // so audio routes through the Web Audio graph instead of going silent
-  if (ctx.state === "suspended") {
-    ctx.resume().then(() => {
-      audio.play().catch(() => {});
-    });
+  try {
+    const res = await fetch(url);
+    const buf = await res.arrayBuffer();
+    const audioBuffer = await ctx.decodeAudioData(buf);
+
+    const source = ctx.createBufferSource();
+    source.buffer = audioBuffer;
+    source.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    source.start(0, startTime);
+    muffled.source = source;
+  } catch {
+    // fetch/decode failed — muffled ref exists but stays silent
   }
 
-  return { audio, ctx, gain, filter };
+  return muffled;
 }
 
 export default function CreatePage() {
@@ -61,12 +68,12 @@ export default function CreatePage() {
   const stopBackgroundAudio = useCallback(() => {
     const m = muffledRef.current;
     if (!m) return;
-    const { gain, audio, ctx } = m;
+    const { gain, ctx, source } = m;
     const now = ctx.currentTime;
     gain.gain.setValueAtTime(gain.gain.value, now);
     gain.gain.linearRampToValueAtTime(0, now + 0.3);
     setTimeout(() => {
-      audio.pause();
+      try { source?.stop(); } catch {}
       ctx.close();
       muffledRef.current = null;
     }, 350);
@@ -75,7 +82,7 @@ export default function CreatePage() {
   useEffect(() => {
     return () => {
       if (muffledRef.current) {
-        muffledRef.current.audio.pause();
+        try { muffledRef.current.source?.stop(); } catch {}
         muffledRef.current.ctx.close();
         muffledRef.current = null;
       }
@@ -91,7 +98,12 @@ export default function CreatePage() {
     if (!currentTrack) return;
 
     if (audio) {
-      muffledRef.current = muffleAudio(audio);
+      const url = audio.src;
+      const currentTime = audio.currentTime;
+      audio.pause();
+      startMuffledPlayback(url, currentTime).then((m) => {
+        muffledRef.current = m;
+      });
     }
 
     setSelectedTracks((prev) => [
