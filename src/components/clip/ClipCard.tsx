@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useRef, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
@@ -69,6 +69,7 @@ function getSourceUrl(track: ClipTrack) {
 
 export function ClipCard({ clip }: { clip: ClipData }) {
   const [activeTrackIdx, setActiveTrackIdx] = useState(0);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const [liked, setLiked] = useState(clip.isLiked);
   const [likeCount, setLikeCount] = useState(clip._count.likes);
   const [reposted, setReposted] = useState(clip.isReposted);
@@ -78,6 +79,22 @@ export function ClipCard({ clip }: { clip: ClipData }) {
   const [following, setFollowing] = useState(clip.isFollowing);
   const [followLoading, setFollowLoading] = useState(false);
   const { tap, success } = useHaptics();
+
+  const handleTrackScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el || el.clientWidth === 0) return;
+    const idx = Math.round(el.scrollLeft / el.clientWidth);
+    if (idx >= 0 && idx < clip.tracks.length) {
+      setActiveTrackIdx(idx);
+    }
+  }, [clip.tracks.length]);
+
+  const scrollToTrack = useCallback((idx: number) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTo({ left: idx * el.clientWidth, behavior: "smooth" });
+    tap();
+  }, [tap]);
   const colors = useImageColors(clip.user.avatarUrl, clip.user.username);
   const { data: session } = useSession();
   const isOwnClip = session?.user?.id === clip.user.id;
@@ -216,24 +233,13 @@ export function ClipCard({ clip }: { clip: ClipData }) {
 
       {/* Track carousel */}
       <div className="mx-4 mb-3 rounded-xl bg-background border border-border overflow-hidden">
-        <motion.div
-          className="flex"
-          animate={{ x: `-${activeTrackIdx * 100}%` }}
-          transition={{ type: "spring", stiffness: 300, damping: 30 }}
-          drag={clip.tracks.length > 1 ? "x" : false}
-          dragConstraints={{ left: 0, right: 0 }}
-          dragElastic={0.12}
-          onDragEnd={(_, info) => {
-            if (info.offset.x < -50 && activeTrackIdx < clip.tracks.length - 1) {
-              setActiveTrackIdx((prev) => prev + 1);
-            } else if (info.offset.x > 50 && activeTrackIdx > 0) {
-              setActiveTrackIdx((prev) => prev - 1);
-            }
-          }}
-          style={clip.tracks.length > 1 ? { touchAction: "pan-y" } : undefined}
+        <div
+          ref={scrollRef}
+          className="flex overflow-x-auto snap-x snap-mandatory scrollbar-hide"
+          onScroll={handleTrackScroll}
         >
           {clip.tracks.map((t) => (
-            <div key={t.id} className="w-full flex-shrink-0">
+            <div key={t.id} className="w-full flex-shrink-0 snap-start">
               <div className="relative">
                 <a
                   href={getSourceUrl(t)}
@@ -286,7 +292,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
               </div>
             </div>
           ))}
-        </motion.div>
+        </div>
       </div>
 
       {/* Track indicators */}
@@ -295,7 +301,7 @@ export function ClipCard({ clip }: { clip: ClipData }) {
           {clip.tracks.map((_, i) => (
             <button
               key={i}
-              onClick={() => { tap(); setActiveTrackIdx(i); }}
+              onClick={() => scrollToTrack(i)}
               className={`rounded-full transition-all duration-300 cursor-pointer ${
                 i === activeTrackIdx
                   ? "w-5 h-1.5 bg-accent"
