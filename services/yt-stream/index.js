@@ -14,6 +14,63 @@ const HAS_COOKIES = fs.existsSync(COOKIES_PATH);
 if (HAS_COOKIES) console.log("[yt] cookies loaded");
 else console.log("[yt] WARNING: no cookies — YouTube will likely block requests");
 
+// ---------------------------------------------------------------------------
+// youtubei.js fallback (ESM, loaded via dynamic import)
+// ---------------------------------------------------------------------------
+let innertube = null;
+let innertubeReady = null;
+
+function parseCookiesToString() {
+  if (!HAS_COOKIES) return undefined;
+  try {
+    const lines = fs.readFileSync(COOKIES_PATH, "utf8").split("\n");
+    const pairs = [];
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const parts = trimmed.split("\t");
+      if (parts.length >= 7) pairs.push(`${parts[5]}=${parts[6]}`);
+    }
+    return pairs.length > 0 ? pairs.join("; ") : undefined;
+  } catch { return undefined; }
+}
+
+async function getInnertube() {
+  if (innertube) return innertube;
+  if (innertubeReady) return innertubeReady;
+
+  innertubeReady = (async () => {
+    const { Innertube } = await import("youtubei.js");
+    const cookie = parseCookiesToString();
+    const yt = await Innertube.create({ cookie });
+    console.log(`[yt] innertube initialized (cookie: ${cookie ? "yes" : "no"})`);
+    innertube = yt;
+    innertubeReady = null;
+    return yt;
+  })();
+
+  return innertubeReady;
+}
+
+async function innertubeDownload(id) {
+  const yt = await getInnertube();
+  const stream = await yt.download(id, { type: "audio", quality: "best" });
+  const reader = stream.getReader();
+  const chunks = [];
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(Buffer.from(value));
+  }
+  const buffer = Buffer.concat(chunks);
+  if (buffer.length === 0) throw new Error("innertube returned empty buffer");
+  console.log(`[yt] innertube downloaded ${buffer.length} bytes for ${id}`);
+  return { buffer, contentType: "audio/webm" };
+}
+
+// Pre-initialize innertube at startup
+getInnertube().catch((e) => console.warn("[yt] innertube pre-init failed:", e.message));
+
 app.use((req, res, next) => {
   res.header("Access-Control-Allow-Origin", "*");
   res.header("Access-Control-Allow-Headers", "Authorization, Range");
@@ -42,38 +99,42 @@ async function extractUrl(id) {
   const cached = urlCache.get(id);
   if (cached && cached.expiresAt > Date.now()) return cached.url;
 
-  const baseArgs = [
-    "-f", "ba/b",
-    "-g",
-    "--no-warnings",
-    "--force-ipv4",
-    "--js-runtimes", "node",
-  ];
-  if (HAS_COOKIES) baseArgs.push("--cookies", COOKIES_PATH);
+  let url;
+  try {
+    const baseArgs = [
+      "-f", "ba/b",
+      "-g",
+      "--no-warnings",
+      "--force-ipv4",
+      "--js-runtimes", "node",
+    ];
+    if (HAS_COOKIES) baseArgs.push("--cookies", COOKIES_PATH);
+    baseArgs.push(`https://music.youtube.com/watch?v=${id}`);
 
-  baseArgs.push(`https://music.youtube.com/watch?v=${id}`);
+    const { stdout } = await execFileAsync("yt-dlp", baseArgs, {
+      timeout: 60000,
+      maxBuffer: 10 * 1024 * 1024,
+    });
+    url = stdout.trim();
+    if (!url) throw new Error("No URL returned");
+    console.log(`[yt] yt-dlp extracted for ${id}`);
+  } catch (ytdlpErr) {
+    console.warn(`[yt] yt-dlp extract failed for ${id}, falling back to innertube`);
+    const yt = await getInnertube();
+    const format = await yt.getStreamingData(id, { type: "audio", quality: "best" });
+    url = await format.decipher(yt.session.player);
+    if (!url) throw new Error("innertube returned no URL");
+    console.log(`[yt] innertube extracted for ${id}`);
+  }
 
-  const { stdout } = await execFileAsync("yt-dlp", baseArgs, {
-    timeout: 60000,
-    maxBuffer: 10 * 1024 * 1024,
-  });
-  const url = stdout.trim();
-  if (!url) throw new Error("No URL returned");
-
-  console.log(`[yt] extracted for ${id}`);
   urlCache.set(id, { url, expiresAt: Date.now() + URL_CACHE_TTL });
   return url;
 }
 
 const downloadInflight = new Map();
 
-function downloadAndCache(id) {
-  if (audioCache.has(id) && Date.now() - audioCache.get(id).cachedAt < AUDIO_CACHE_TTL) {
-    return Promise.resolve(audioCache.get(id));
-  }
-  if (downloadInflight.has(id)) return downloadInflight.get(id);
-
-  const promise = new Promise((resolve, reject) => {
+function ytdlpDownload(id) {
+  return new Promise((resolve, reject) => {
     const args = [
       "-f", "ba/b",
       "-o", "-",
@@ -92,24 +153,38 @@ function downloadAndCache(id) {
     proc.stderr.on("data", (data) => { stderr += data.toString(); });
 
     proc.on("close", (code) => {
-      downloadInflight.delete(id);
       if (code !== 0 || chunks.length === 0) {
-        console.error(`[yt] download failed for ${id} (code ${code}):`, stderr.slice(0, 300));
-        return reject(new Error("Download failed"));
+        console.error(`[yt] yt-dlp failed for ${id} (code ${code}):`, stderr.slice(0, 300));
+        return reject(new Error("yt-dlp download failed"));
       }
       const buffer = Buffer.concat(chunks);
-      console.log(`[yt] downloaded ${buffer.length} bytes for ${id}`);
-      const entry = { buffer, contentType: "audio/webm", cachedAt: Date.now() };
-      evictStaleAudio();
-      audioCache.set(id, entry);
-      resolve(entry);
+      console.log(`[yt] yt-dlp downloaded ${buffer.length} bytes for ${id}`);
+      resolve({ buffer, contentType: "audio/webm" });
     });
 
-    proc.on("error", (e) => {
-      downloadInflight.delete(id);
-      reject(e);
-    });
+    proc.on("error", (e) => reject(e));
   });
+}
+
+function downloadAndCache(id) {
+  if (audioCache.has(id) && Date.now() - audioCache.get(id).cachedAt < AUDIO_CACHE_TTL) {
+    return Promise.resolve(audioCache.get(id));
+  }
+  if (downloadInflight.has(id)) return downloadInflight.get(id);
+
+  const promise = (async () => {
+    let result;
+    try {
+      result = await ytdlpDownload(id);
+    } catch (ytdlpErr) {
+      console.warn(`[yt] yt-dlp failed for ${id}, falling back to innertube`);
+      result = await innertubeDownload(id);
+    }
+    const entry = { ...result, cachedAt: Date.now() };
+    evictStaleAudio();
+    audioCache.set(id, entry);
+    return entry;
+  })().finally(() => downloadInflight.delete(id));
 
   downloadInflight.set(id, promise);
   return promise;
@@ -222,64 +297,74 @@ app.get("/stream/progressive", auth, async (req, res) => {
     }
   }
 
-  // Pipe yt-dlp stdout directly to the response as chunks arrive
-  const args = [
-    "-f", "ba/b",
-    "-o", "-",
-    "--force-ipv4",
-    "--js-runtimes", "node",
-    "--no-playlist",
-  ];
-  if (HAS_COOKIES) args.push("--cookies", COOKIES_PATH);
-  args.push(`https://music.youtube.com/watch?v=${id}`);
+  // Try yt-dlp first, fall back to innertube buffered download
+  try {
+    await new Promise((resolve, reject) => {
+      const args = [
+        "-f", "ba/b",
+        "-o", "-",
+        "--force-ipv4",
+        "--js-runtimes", "node",
+        "--no-playlist",
+      ];
+      if (HAS_COOKIES) args.push("--cookies", COOKIES_PATH);
+      args.push(`https://music.youtube.com/watch?v=${id}`);
 
-  const proc = spawn("yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
-  const chunks = [];
-  let stderr = "";
-  let headersSent = false;
+      const proc = spawn("yt-dlp", args, { stdio: ["ignore", "pipe", "pipe"] });
+      const chunks = [];
+      let stderr = "";
+      let headersSent = false;
 
-  proc.stdout.on("data", (chunk) => {
-    if (!headersSent) {
-      headersSent = true;
-      res.writeHead(200, {
-        "Content-Type": "audio/webm",
-        "Cache-Control": "no-cache",
+      proc.stdout.on("data", (chunk) => {
+        if (!headersSent) {
+          headersSent = true;
+          res.writeHead(200, {
+            "Content-Type": "audio/webm",
+            "Cache-Control": "no-cache",
+          });
+        }
+        chunks.push(chunk);
+        if (!res.destroyed) res.write(chunk);
       });
+
+      proc.stderr.on("data", (data) => { stderr += data.toString(); });
+
+      proc.on("close", (code) => {
+        if (code !== 0 || chunks.length === 0) {
+          console.error(`[yt] progressive yt-dlp failed for ${id} (code ${code}):`, stderr.slice(0, 300));
+          return reject(new Error("yt-dlp progressive failed"));
+        }
+        const buffer = Buffer.concat(chunks);
+        console.log(`[yt] progressive streamed+cached ${buffer.length} bytes for ${id}`);
+        evictStaleAudio();
+        audioCache.set(id, { buffer, contentType: "audio/webm", cachedAt: Date.now() });
+        if (!res.destroyed) res.end();
+        resolve();
+      });
+
+      proc.on("error", (e) => reject(e));
+
+      req.on("close", () => {
+        if (!proc.killed) proc.kill();
+      });
+    });
+  } catch (ytdlpErr) {
+    if (res.headersSent) {
+      if (!res.destroyed) res.end();
+      return;
     }
-    chunks.push(chunk);
-    if (!res.destroyed) res.write(chunk);
-  });
-
-  proc.stderr.on("data", (data) => { stderr += data.toString(); });
-
-  proc.on("close", (code) => {
-    if (code !== 0 || chunks.length === 0) {
-      console.error(`[yt] progressive failed for ${id} (code ${code}):`, stderr.slice(0, 300));
-      if (!headersSent && !res.headersSent) {
-        return res.status(502).json({ error: "Stream failed" });
-      }
-    } else {
-      // Cache the complete buffer for future requests
-      const buffer = Buffer.concat(chunks);
-      console.log(`[yt] progressive streamed+cached ${buffer.length} bytes for ${id}`);
+    console.warn(`[yt] progressive yt-dlp failed for ${id}, falling back to innertube`);
+    try {
+      const result = await innertubeDownload(id);
       evictStaleAudio();
-      audioCache.set(id, { buffer, contentType: "audio/webm", cachedAt: Date.now() });
+      audioCache.set(id, { ...result, cachedAt: Date.now() });
+      return serveBuffer(req, res, result.buffer, result.contentType);
+    } catch (innerErr) {
+      console.error(`[yt] progressive innertube also failed for ${id}:`, innerErr.message?.slice(0, 200));
+      if (!res.headersSent) return res.status(502).json({ error: "Stream failed" });
+      if (!res.destroyed) res.end();
     }
-    if (!res.destroyed) res.end();
-  });
-
-  proc.on("error", (e) => {
-    console.error(`[yt] progressive spawn error for ${id}:`, e.message);
-    if (!headersSent && !res.headersSent) {
-      return res.status(502).json({ error: "Stream failed" });
-    }
-    if (!res.destroyed) res.end();
-  });
-
-  // Kill the process if the client disconnects early
-  req.on("close", () => {
-    if (!proc.killed) proc.kill();
-  });
+  }
 });
 
 // ---------------------------------------------------------------------------
