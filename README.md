@@ -163,33 +163,46 @@ Visitors can see your follower and following counts, and tap them to see the ful
 
 ### Prerequisites
 
-- Node.js 18+
-- PostgreSQL
-- Redis (local via Docker or hosted via Upstash)
+- Node.js 22 (same version as CI and the Docker image)
+- Docker (runs Postgres and Redis locally)
 - Google OAuth credentials
 
 ### Environment Variables
 
-```env
-DATABASE_URL="postgresql://user:password@localhost:5432/pinear"
-NEXTAUTH_URL="http://localhost:3000"
-NEXTAUTH_SECRET="your-secret"
-GOOGLE_CLIENT_ID="your-google-client-id"
-GOOGLE_CLIENT_SECRET="your-google-client-secret"
+Copy `.env.example` to `.env` and fill it in. It lists every variable the app and the `yt-stream` service read, with comments.
 
-# Redis (pick one)
-UPSTASH_REDIS_REST_URL="https://..."
-UPSTASH_REDIS_REST_TOKEN="..."
-# or
-REDIS_URL="redis://localhost:6379"
+```bash
+cp .env.example .env
 ```
 
 ### Run Locally
 
+Start Postgres and Redis in Docker, then run the app on your machine:
+
 ```bash
+docker compose up -d
 npm install
 npx prisma migrate dev
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
+
+### Run the Whole Stack in Docker
+
+```bash
+docker compose --profile full up --build
+```
+
+This starts Postgres and Redis, runs `prisma migrate deploy` as a one-off `migrate` container, then starts `yt-stream` and the Next.js app. The app image is a multi-stage build with Next.js standalone output and runs as a non-root user. `GET /api/health` is the app's health check.
+
+## CI/CD
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every pull request and every push to `master`:
+
+1. **Lint, types, migrations, build:** `npm run lint`, `tsc --noEmit`, `prisma migrate deploy` against a throwaway Postgres, a check that `schema.prisma` matches the migrations, then `next build`.
+2. **Docker images:** builds the `app` and `yt-stream` images. On `master` they are pushed to GitHub Container Registry as `ghcr.io/therealrajdeep/pinear-app` and `ghcr.io/therealrajdeep/pinear-yt-stream`, tagged with the commit SHA and `latest`.
+
+Deployments are unchanged: Vercel deploys the app and Railway deploys `yt-stream`.
+
+**Note on `yt-dlp`:** the `yt-stream` image installs `yt-dlp` from its master branch at build time and again on every container start. This is deliberate. YouTube changes often and stable `yt-dlp` releases lag behind, so the service always runs the newest extractor. The cost is that two builds of the same commit can behave differently.

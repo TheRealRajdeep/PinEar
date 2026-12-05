@@ -1,15 +1,34 @@
+# ---------------------------------------------------------------------------
+# Two ways to use this file:
+#
+#   docker compose up -d
+#       Just Postgres and Redis, for local development with `npm run dev`
+#       (same as before).
+#
+#   docker compose --profile full up --build
+#       The whole stack in containers: runs migrations, then starts
+#       yt-stream and the Next.js app on http://localhost:3000
+#
+# Values come from a .env file next to this one (see .env.example).
+# ---------------------------------------------------------------------------
+
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: pinear
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-pinear}
     ports:
       - "5433:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   redis:
     image: redis:7-alpine
@@ -18,6 +37,70 @@ services:
       - "6379:6379"
     volumes:
       - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # One-off job: applies Prisma migrations, then exits.
+  # Uses the `deps` stage of the app image because it has the Prisma CLI.
+  migrate:
+    profiles: ["full"]
+    build:
+      context: .
+      target: deps
+    command: ["npx", "prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-pinear}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  yt-stream:
+    profiles: ["full"]
+    build: ./services/yt-stream
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      API_SECRET: ${YT_STREAM_SECRET:-}
+      YT_COOKIES: ${YT_COOKIES:-}
+    ports:
+      - "3001:3001"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      # start.sh updates yt-dlp before the server starts, so give it time
+      start_period: 90s
+
+  app:
+    profiles: ["full"]
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-pinear}
+      REDIS_URL: redis://redis:6379
+      YT_STREAM_URL: http://yt-stream:3001
+      YT_STREAM_SECRET: ${YT_STREAM_SECRET:-}
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      SOUNDCLOUD_CLIENT_ID: ${SOUNDCLOUD_CLIENT_ID:-}
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      yt-stream:
+        condition: service_started
 
 volumes:
   pgdata:
