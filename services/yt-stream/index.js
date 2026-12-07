@@ -446,7 +446,12 @@ async function resolveScStream(trackId, clientId) {
     (t) => t.format.protocol === "hls" && t.format.mime_type.includes("mpeg")
   );
   const transcoding = progressive || hls;
-  if (!transcoding) throw new Error("No usable transcoding");
+  if (!transcoding) {
+    const available = transcodings
+      .map((t) => `${t.format?.protocol}:${t.format?.mime_type}`)
+      .join(", ");
+    throw new Error(`No usable transcoding (available: ${available})`);
+  }
 
   const streamRes = await fetch(`${transcoding.url}?client_id=${clientId}`);
   if (!streamRes.ok) throw new Error(`SC stream resolve: ${streamRes.status}`);
@@ -490,6 +495,71 @@ async function fetchScAudio(streamUrl, isHls) {
   return { buffer: Buffer.from(combined), contentType: "audio/mpeg" };
 }
 
+// ---------------------------------------------------------------------------
+// Fallback: let yt-dlp fetch the SoundCloud track.
+// yt-dlp keeps up with SoundCloud's client_id rotation and format changes
+// (for example MP3 streams being replaced by AAC/Opus HLS), which the
+// hand-written path above does not. Output is always MP3 so browsers can play it.
+// ---------------------------------------------------------------------------
+const scYtdlpInflight = new Map();
+
+function scYtdlpDownload(id) {
+  if (!/^\d+$/.test(id)) return Promise.reject(new Error(`Invalid track id: ${id}`));
+  if (scYtdlpInflight.has(id)) return scYtdlpInflight.get(id);
+
+  const base = `sc-${id}-${Date.now()}`;
+  const outPath = `/tmp/${base}.mp3`;
+  const cleanup = () => {
+    for (const f of fs.readdirSync("/tmp")) {
+      if (f.startsWith(base)) fs.rmSync(`/tmp/${f}`, { force: true });
+    }
+  };
+
+  const promise = new Promise((resolve, reject) => {
+    const args = [
+      "-f", "bestaudio[acodec=mp3]/bestaudio",
+      "-x", "--audio-format", "mp3", "--audio-quality", "128K",
+      "--no-playlist", "--no-warnings", "--force-ipv4",
+      "-o", `/tmp/${base}.%(ext)s`,
+      `https://api.soundcloud.com/tracks/${id}`,
+    ];
+    const proc = spawn("yt-dlp", args, { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    const timer = setTimeout(() => proc.kill("SIGKILL"), 120000);
+
+    proc.stderr.on("data", (d) => { stderr += d.toString(); });
+    proc.on("error", (e) => { clearTimeout(timer); cleanup(); reject(e); });
+    proc.on("close", (code) => {
+      clearTimeout(timer);
+      if (code !== 0 || !fs.existsSync(outPath)) {
+        cleanup();
+        return reject(new Error(`yt-dlp exit ${code}: ${stderr.slice(-300)}`));
+      }
+      const buffer = fs.readFileSync(outPath);
+      cleanup();
+      resolve({ buffer, contentType: "audio/mpeg" });
+    });
+  }).finally(() => scYtdlpInflight.delete(id));
+
+  scYtdlpInflight.set(id, promise);
+  return promise;
+}
+
+// Called when the direct SoundCloud path fails, before any response bytes are sent.
+async function serveScViaYtdlp(req, res, id, reason) {
+  console.warn(`[sc] direct path failed for ${id} (${reason?.slice(0, 200)}), trying yt-dlp`);
+  try {
+    const { buffer, contentType } = await scYtdlpDownload(id);
+    evictStaleSc();
+    scAudioCache.set(id, { buffer, contentType, cachedAt: Date.now() });
+    console.log(`[sc] yt-dlp fallback served ${buffer.length} bytes for ${id}`);
+    return serveBuffer(req, res, buffer, contentType);
+  } catch (e) {
+    console.error(`[sc] yt-dlp fallback failed for ${id}:`, e.message?.slice(0, 300));
+    return res.status(502).json({ error: "SoundCloud stream failed" });
+  }
+}
+
 app.get("/sc/stream", auth, async (req, res) => {
   const { id } = req.query;
   if (!id) return res.status(400).json({ error: "Missing id" });
@@ -510,7 +580,7 @@ app.get("/sc/stream", auth, async (req, res) => {
     return serveBuffer(req, res, buffer, contentType);
   } catch (e) {
     console.error("[sc] stream failed:", e.message?.slice(0, 200));
-    return res.status(502).json({ error: "SoundCloud stream failed" });
+    return serveScViaYtdlp(req, res, id, e.message);
   }
 });
 
@@ -532,7 +602,7 @@ app.get("/sc/stream/progressive", auth, async (req, res) => {
       // Progressive protocol: pipe the fetch body directly to the response
       const audioRes = await fetch(streamUrl, { headers: { Range: "bytes=0-" } });
       if (!audioRes.ok && audioRes.status !== 206) {
-        return res.status(502).json({ error: "Audio fetch failed" });
+        throw new Error(`Audio fetch failed: ${audioRes.status}`);
       }
 
       const contentType = audioRes.headers.get("content-type") || "audio/mpeg";
@@ -569,12 +639,12 @@ app.get("/sc/stream/progressive", auth, async (req, res) => {
       // HLS: fetch segments sequentially, pipe each to response as it completes
       const playlistRes = await fetch(streamUrl);
       if (!playlistRes.ok) {
-        return res.status(502).json({ error: "HLS playlist fetch failed" });
+        throw new Error(`HLS playlist fetch failed: ${playlistRes.status}`);
       }
       const playlist = await playlistRes.text();
       const segmentUrls = playlist.split("\n").filter((l) => l.trim() && !l.startsWith("#"));
       if (!segmentUrls.length) {
-        return res.status(502).json({ error: "No HLS segments" });
+        throw new Error("No HLS segments");
       }
 
       res.writeHead(200, {
@@ -612,7 +682,7 @@ app.get("/sc/stream/progressive", auth, async (req, res) => {
     }
   } catch (e) {
     console.error("[sc] progressive stream failed:", e.message?.slice(0, 200));
-    if (!res.headersSent) return res.status(502).json({ error: "SoundCloud stream failed" });
+    if (!res.headersSent) return serveScViaYtdlp(req, res, id, e.message);
     if (!res.destroyed) res.end();
   }
 });
